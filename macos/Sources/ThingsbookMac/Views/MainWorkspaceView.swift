@@ -47,7 +47,12 @@ public struct MainWorkspaceView: View {
         if splitDetailWidth > 300 {
             return splitDetailWidth
         }
-        return geoDetailWidth > 300 ? geoDetailWidth : 880
+        return geoDetailWidth > 300 ? geoDetailWidth : 586
+    }
+
+    private var safeToolbarBarWidth: CGFloat {
+        let reservedChrome: CGFloat = (columnVisibility == .detailOnly) ? 228 : 96
+        return max(360, floor(realAvailableDetailWidth - reservedChrome))
     }
 
     private var effectiveDetailWidth: Double {
@@ -78,7 +83,7 @@ public struct MainWorkspaceView: View {
 
     private var toolbarMetrics: MacToolbarLayoutMetrics {
         MacToolbarLayoutMetrics.compute(
-            detailWidth: effectiveDetailWidth,
+            detailWidth: max(446.0, effectiveDetailWidth - 40.0),
             isSidebarCollapsed: columnVisibility == .detailOnly
         )
     }
@@ -181,7 +186,7 @@ public struct MainWorkspaceView: View {
                 )
                 .background(
                     MacWindowTitlebarConfigurator(
-                        targetToolbarWidth: CGFloat(toolbarMetrics.estimatedTotalControlsWidth)
+                        targetToolbarWidth: safeToolbarBarWidth
                     ) { winW, sidebarW, measuredDetailW in
                         if winW > 300, abs(winW - windowContentWidth) >= 1.5 {
                             windowContentWidth = winW
@@ -216,11 +221,8 @@ public struct MainWorkspaceView: View {
                 .toolbarBackground(.hidden, for: .windowToolbar)
                 .toolbar {
                     if !store.isTimelineFullScreen {
-                        ToolbarItem(placement: .navigation) {
-                            quickFindToolbarButton(metrics: toolbarMetrics)
-                        }
                         ToolbarItem(placement: .primaryAction) {
-                            detailToolbarActionsBar(metrics: toolbarMetrics)
+                            unifiedDetailToolbar(metrics: toolbarMetrics)
                         }
                     }
                 }
@@ -1184,6 +1186,15 @@ public struct MainWorkspaceView: View {
     }
 
     // MARK: - Adaptive Top Toolbar Controls
+
+    private func unifiedDetailToolbar(metrics: MacToolbarLayoutMetrics) -> some View {
+        HStack(spacing: 0) {
+            quickFindToolbarButton(metrics: metrics)
+            Spacer(minLength: 10)
+            detailToolbarActionsBar(metrics: metrics)
+        }
+        .frame(width: safeToolbarBarWidth, height: CGFloat(metrics.buttonHeight))
+    }
 
     private var isToolbarDisabled: Bool {
         store.isLocked || store.isTimelineFullScreen

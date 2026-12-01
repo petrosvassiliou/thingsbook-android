@@ -132,8 +132,8 @@ jobs:
           retention-days: 90
 
   build-macos:
-    name: Parity Gate, Swift Tests & Universal DMG (macOS 26 Intel)
-    runs-on: macos-26-intel
+    name: Parity Gate, Swift Tests & Universal DMG (macOS Latest)
+    runs-on: macos-latest
     timeout-minutes: 15
     continue-on-error: true
     outputs:
@@ -188,8 +188,8 @@ jobs:
           gh release edit "$TAG" --draft=false --prerelease
 
   build-macos-fallback:
-    name: Parity Gate, Swift Tests & Universal DMG (macOS Latest Fallback)
-    runs-on: macos-latest
+    name: Parity Gate, Swift Tests & Universal DMG (macOS Intel Fallback)
+    runs-on: macos-26-intel
     needs:
       - build-macos
     if: always() && needs.build-macos.outputs.built != 'true'

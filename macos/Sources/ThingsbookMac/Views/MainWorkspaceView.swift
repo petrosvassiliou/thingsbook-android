@@ -29,6 +29,7 @@ public struct MainWorkspaceView: View {
     @State private var decryptPasswordInput = ""
     @State private var decryptError: String?
     @State private var keyDownMonitor: Any? = nil
+    @State private var hostWindowNumber: Int = 0
 
     public init(store: ThingsbookStore) {
         self.store = store
@@ -209,7 +210,12 @@ public struct MainWorkspaceView: View {
                 )
                 .background(
                     MacWindowTitlebarConfigurator(
-                        targetToolbarWidth: safeToolbarBarWidth
+                        targetToolbarWidth: safeToolbarBarWidth,
+                        onWindowNumberResolved: { winNum in
+                            if winNum > 0 && hostWindowNumber != winNum {
+                                hostWindowNumber = winNum
+                            }
+                        }
                     ) { winW, sidebarW, measuredDetailW in
                         if winW > 300, abs(winW - windowContentWidth) >= 1.5 {
                             windowContentWidth = winW
@@ -447,6 +453,9 @@ public struct MainWorkspaceView: View {
         guard keyDownMonitor == nil else { return }
         keyDownMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             guard !store.isLocked else { return event }
+            if hostWindowNumber > 0 && event.windowNumber != 0 && event.windowNumber != hostWindowNumber {
+                return event
+            }
 
             // Let active popovers (_NSPopoverWindow) or system panels handle their own Escape / Return keys first
             if let keyWin = NSApp.keyWindow {
@@ -520,20 +529,39 @@ public struct MainWorkspaceView: View {
                 return event
             }
 
-            // When modal is closed, no sheet is presented, 1 task is selected, and user is not editing text:
+            // When modal is closed, no sheet is presented, and user is not editing text:
             if store.activeSheet == nil,
                !store.isTimelineFullScreen,
-               store.expandedTaskId == nil,
-               store.selectedTaskIds.count == 1 {
+               store.expandedTaskId == nil {
                 if let responder = NSApp.keyWindow?.firstResponder, responder is NSText {
                     return event
                 }
-                let blockingMods = event.modifierFlags.intersection([.command, .option, .control])
-                if blockingMods.isEmpty && (event.keyCode == 36 || event.keyCode == 76 || event.keyCode == 49) {
-                    if let selectedId = store.selectedTaskIds.first,
-                       store.task(byId: selectedId) != nil {
-                        store.openTaskModal(selectedId)
+
+                // ↑ (126) / ↓ (125): Step selection, ⇧↑/⇧↓ extend range, ⌥↑/⌥↓ reorder task
+                if event.keyCode == 125 || event.keyCode == 126 {
+                    let direction = (event.keyCode == 125) ? 1 : -1
+                    let relevantMods = event.modifierFlags.intersection([.command, .option, .control, .shift])
+                    if relevantMods.isEmpty {
+                        store.stepTaskSelection(direction: direction, extendRange: false)
                         return nil
+                    } else if relevantMods == [.shift] {
+                        store.stepTaskSelection(direction: direction, extendRange: true)
+                        return nil
+                    } else if relevantMods == [.option] {
+                        if store.reorderSelectedTaskByKeyboard(direction: direction) {
+                            return nil
+                        }
+                    }
+                }
+
+                if store.selectedTaskIds.count == 1 {
+                    let blockingMods = event.modifierFlags.intersection([.command, .option, .control])
+                    if blockingMods.isEmpty && (event.keyCode == 36 || event.keyCode == 76 || event.keyCode == 49) {
+                        if let selectedId = store.selectedTaskIds.first,
+                           store.task(byId: selectedId) != nil {
+                            store.openTaskModal(selectedId)
+                            return nil
+                        }
                     }
                 }
             }
@@ -1586,23 +1614,27 @@ extension MacToolbarIconButton where Label == ToolbarSymbolIcon {
 
 private struct MacWindowTitlebarConfigurator: NSViewRepresentable {
     let targetToolbarWidth: CGFloat
+    var onWindowNumberResolved: ((Int) -> Void)? = nil
     let onSplitGeometryUpdate: (CGFloat, CGFloat, CGFloat) -> Void
 
     func makeNSView(context: Context) -> TitlebarSyncNSView {
         let view = TitlebarSyncNSView()
         view.targetToolbarWidth = targetToolbarWidth
+        view.onWindowNumberResolved = onWindowNumberResolved
         view.onSplitGeometryUpdate = onSplitGeometryUpdate
         return view
     }
 
     func updateNSView(_ nsView: TitlebarSyncNSView, context: Context) {
         nsView.targetToolbarWidth = targetToolbarWidth
+        nsView.onWindowNumberResolved = onWindowNumberResolved
         nsView.onSplitGeometryUpdate = onSplitGeometryUpdate
         nsView.syncAll(forceToolbarRelayout: false)
     }
 
     final class TitlebarSyncNSView: NSView {
         var targetToolbarWidth: CGFloat = 0
+        var onWindowNumberResolved: ((Int) -> Void)?
         var onSplitGeometryUpdate: ((CGFloat, CGFloat, CGFloat) -> Void)?
 
         private var lastInvalidatedToolbarWidth: CGFloat = 0
@@ -1627,6 +1659,11 @@ private struct MacWindowTitlebarConfigurator: NSViewRepresentable {
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
+            if let winNum = window?.windowNumber, winNum > 0 {
+                DispatchQueue.main.async { [weak self] in
+                    self?.onWindowNumberResolved?(winNum)
+                }
+            }
             installObserversIfNeeded()
             syncAll(forceToolbarRelayout: true)
 

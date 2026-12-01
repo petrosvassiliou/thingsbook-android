@@ -1359,6 +1359,16 @@ public struct TaskBentoModalView: View {
                     store.copyTaskToPasteboard(latestTask)
                 }
 
+                MacShareMenuButton(
+                    tint: .secondary,
+                    size: 28,
+                    cornerRadius: 7,
+                    helpText: store.tr("macos_action_share")
+                ) {
+                    commitDraftEditsIfNeeded(commitPendingChecklist: true)
+                    return store.shareItems(for: latestTask)
+                }
+
                 Button(role: .destructive) {
                     deleteAndCloseModal()
                 } label: {

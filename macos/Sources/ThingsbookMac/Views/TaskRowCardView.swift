@@ -76,6 +76,7 @@ public struct TaskRowCardView: View {
                 commitInlineQuickEdit()
             }
         }
+        .background(Color.clear.id("scroll-task-\(task.id)"))
     }
 
     private var swipingCollapsedRow: some View {

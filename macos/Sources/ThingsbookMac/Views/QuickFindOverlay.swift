@@ -261,6 +261,18 @@ public struct QuickFindOverlay: View {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
                     store.openInNewWindow()
                 }
+            },
+            PaletteCommandItem(
+                id: "cmd:print_view",
+                title: store.tr("macos_action_print"),
+                icon: "printer.fill",
+                tint: ThingsMacPalette.anytimeTeal,
+                shortcut: "⌘P"
+            ) {
+                dismiss()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
+                    store.printCurrentView()
+                }
             }
         ]
 

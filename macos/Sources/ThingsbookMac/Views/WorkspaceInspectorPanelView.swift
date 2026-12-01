@@ -296,6 +296,18 @@ public struct WorkspaceInspectorPanelView: View {
             }
             .thingsTooltip(store.tr("action_more_options"))
 
+            MacShareMenuButton(
+                tint: .secondary,
+                size: 26,
+                cornerRadius: 6.5,
+                helpText: store.tr("macos_action_share")
+            ) {
+                draftSaveTask?.cancel()
+                commitDraftEditsIfNeeded(commitPendingChecklist: true)
+                let fresh = store.task(byId: task.id) ?? task
+                return store.shareItems(for: fresh)
+            }
+
             InspectorHeaderIconButton(
                 systemImage: "arrow.up.left.and.arrow.down.right",
                 tint: ThingsMacPalette.accentBlue,

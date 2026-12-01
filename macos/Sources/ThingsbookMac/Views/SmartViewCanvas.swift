@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import ThingsbookCore
 
 public struct SmartViewCanvas: View {
@@ -12,6 +13,7 @@ public struct SmartViewCanvas: View {
     @State private var renamingHeadingId: String? = nil
     @State private var renameHeadingText = ""
     @State private var showProjectLoggedItems = false
+    @State private var isExternalCanvasDropTargeted = false
     @FocusState private var isRenameHeadingFocused: Bool
 
     public init(store: ThingsbookStore, isInspectorOpen: Bool = false) {
@@ -113,6 +115,25 @@ public struct SmartViewCanvas: View {
                         }
                     }
             )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(
+                        isExternalCanvasDropTargeted ? ThingsMacPalette.accentBlue.opacity(0.65) : Color.clear,
+                        lineWidth: 2.0
+                    )
+                    .padding(4)
+                    .allowsHitTesting(false)
+            )
+            .onDrop(of: [UTType.fileURL, UTType.url], isTargeted: $isExternalCanvasDropTargeted) { providers in
+                store.handleExternalDropProviders(providers, onto: store.selectedDestination)
+            }
+            .onChange(of: store.pendingScrollToTaskId) { _, targetId in
+                guard let targetId else { return }
+                withAnimation(.easeOut(duration: 0.14)) {
+                    scrollProxy.scrollTo("scroll-task-\(targetId)")
+                }
+                store.pendingScrollToTaskId = nil
+            }
             .onPreferenceChange(MacMagicPlusSlotsPreferenceKey.self) { slots in
                 store.registeredMagicPlusSlots = slots
             }
@@ -1150,6 +1171,14 @@ public struct SmartViewCanvas: View {
                         helpText: store.tr("action_attach_file")
                     ) {
                         store.pickAndAttachFiles(projectId: project.id)
+                    }
+
+                    MacShareMenuButton(
+                        size: 28,
+                        cornerRadius: 7.5,
+                        helpText: store.tr("macos_action_share")
+                    ) {
+                        store.shareItems(for: project)
                     }
                 }
 

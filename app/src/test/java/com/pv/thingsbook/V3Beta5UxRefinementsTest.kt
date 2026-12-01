@@ -157,8 +157,8 @@ class V3Beta5UxRefinementsTest {
                 assertTrue("Blank $key in $folder/strings.xml", keys[key]!!.isNotBlank())
             }
         }
-        assertEquals(135, BuildConfig.VERSION_CODE)
-        assertEquals("3.5.0", BuildConfig.VERSION_NAME)
-        assertFalse("3.5.0 GA must not contain -beta", BuildConfig.VERSION_NAME.contains("-beta"))
+        assertEquals(136, BuildConfig.VERSION_CODE)
+        assertEquals("3.6.0", BuildConfig.VERSION_NAME)
+        assertFalse("3.6.0 GA must not contain -beta", BuildConfig.VERSION_NAME.contains("-beta"))
     }
 }

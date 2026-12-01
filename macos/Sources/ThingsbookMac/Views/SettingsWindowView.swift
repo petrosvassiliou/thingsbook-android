@@ -223,6 +223,37 @@ public struct SettingsWindowView: View {
 
                     Divider()
 
+                    HStack(alignment: .center, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(store.tr("macos_dock_badge_title"))
+                                .font(.system(size: 13.5, weight: .medium))
+                            Text(store.tr("macos_dock_badge_desc"))
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 12)
+                        Picker(
+                            "",
+                            selection: Binding<MacDockBadgeMode>(
+                                get: { MacDockBadgeMode.normalized(store.preferences.dockBadgeMode) },
+                                set: { newMode in
+                                    var nextPrefs = store.preferences
+                                    nextPrefs.dockBadgeMode = newMode.rawValue
+                                    store.preferences = nextPrefs
+                                }
+                            )
+                        ) {
+                            Text(store.tr("macos_dock_badge_today")).tag(MacDockBadgeMode.today)
+                            Text(store.tr("macos_dock_badge_today_inbox")).tag(MacDockBadgeMode.todayAndInbox)
+                            Text(store.tr("macos_dock_badge_off")).tag(MacDockBadgeMode.off)
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.segmented)
+                        .fixedSize(horizontal: true, vertical: false)
+                    }
+
+                    Divider()
+
                     workdayHoursSettingsSection
 
                     Divider()
@@ -295,6 +326,8 @@ public struct SettingsWindowView: View {
                         shortcutRow(title: store.tr("action_focus_timer"), keys: "⌥⌘F")
                         shortcutRow(title: store.tr("action_undo"), keys: "⌘Z")
                         shortcutRow(title: store.tr("action_delete"), keys: "⌘⌫")
+                        shortcutRow(title: store.tr("macos_shortcut_list_nav"), keys: "↑↓ / ⌥↑↓")
+                        shortcutRow(title: store.tr("macos_action_print"), keys: "⌘P")
                     }
                 }
                 .padding(14)

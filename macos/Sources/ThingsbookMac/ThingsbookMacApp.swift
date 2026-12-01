@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import CoreSpotlight
 import ThingsbookCore
 
 @MainActor
@@ -50,6 +51,23 @@ public final class ThingsbookAppDelegate: NSObject, NSApplicationDelegate {
                 store?.importBackupFromURL(url)
             }
         }
+    }
+
+    public func application(
+        _ application: NSApplication,
+        continue userActivity: NSUserActivity,
+        restorationHandler: @escaping ([any NSUserActivityRestoring]) -> Void
+    ) -> Bool {
+        guard userActivity.activityType == CSSearchableItemActionType,
+              let identifier = userActivity.userInfo?[CSSearchableItemActivityIdentifier] as? String,
+              let target = MacSpotlightIndexService.parseIdentifier(identifier),
+              let store,
+              !store.isLocked else {
+            return false
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        store.navigateToSpotlightTarget(target)
+        return true
     }
 
     public func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
@@ -130,6 +148,15 @@ public struct ThingsbookMacApp: App {
                 .onAppear {
                     appDelegate.store = store
                     MacQuickEntryHUDController.shared.bind(to: store)
+                    store.syncDockBadgeAndSpotlightIndex()
+                }
+                .onContinueUserActivity(CSSearchableItemActionType) { userActivity in
+                    guard !store.isLocked,
+                          let identifier = userActivity.userInfo?[CSSearchableItemActivityIdentifier] as? String,
+                          let target = MacSpotlightIndexService.parseIdentifier(identifier) else {
+                        return
+                    }
+                    store.navigateToSpotlightTarget(target)
                 }
                 .onOpenURL { url in
                     guard !store.isLocked else { return }

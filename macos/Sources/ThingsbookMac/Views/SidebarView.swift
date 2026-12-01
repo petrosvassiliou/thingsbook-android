@@ -357,7 +357,12 @@ public struct SidebarView: View {
             }
         }
         .thingsTooltip("\(store.tr(view.titleKey)) (\(smartViewShortcut(for: view)))")
-        .thingsDropTarget(cornerRadius: 13) { payloads in
+        .thingsDropTarget(
+            cornerRadius: 13,
+            onExternalProvidersDrop: { providers in
+                store.handleExternalDropProviders(providers, onto: dest)
+            }
+        ) { payloads in
             store.dropTasks(payloads, onto: dest)
         }
         .contextMenu {
@@ -433,7 +438,12 @@ public struct SidebarView: View {
             }
         }
         .thingsTooltip("\(store.tr(view.titleKey)) (\(smartViewShortcut(for: view)))")
-        .thingsDropTarget(cornerRadius: 12) { payloads in
+        .thingsDropTarget(
+            cornerRadius: 12,
+            onExternalProvidersDrop: { providers in
+                store.handleExternalDropProviders(providers, onto: dest)
+            }
+        ) { payloads in
             store.dropTasks(payloads, onto: dest)
         }
         .contextMenu {
@@ -543,8 +553,20 @@ public struct SidebarView: View {
             }
         }
         .thingsTooltip("\(store.tr(view.titleKey)) (\(smartViewShortcut(for: view)))")
-        .thingsDropTarget(cornerRadius: 6) { payloads in
+        .thingsDropTarget(
+            cornerRadius: 6,
+            onExternalProvidersDrop: { providers in
+                store.handleExternalDropProviders(providers, onto: dest)
+            }
+        ) { payloads in
             store.dropTasks(payloads, onto: dest)
+        }
+        .contextMenu {
+            Button {
+                store.openInNewWindow(dest)
+            } label: {
+                Label(store.tr("macos_open_in_new_window"), systemImage: "macwindow.badge.plus")
+            }
         }
     }
 
@@ -637,7 +659,10 @@ public struct SidebarView: View {
                     withAnimation(.easeOut(duration: 0.16)) {
                         _ = collapsedAreaIds.remove(area.id)
                     }
-                } : nil
+                } : nil,
+                onExternalProvidersDrop: { providers in
+                    store.handleExternalDropProviders(providers, onto: dest)
+                }
             ) { payloads in
                 store.dropTasks(payloads, onto: dest)
             }
@@ -760,7 +785,12 @@ public struct SidebarView: View {
             }
         }
         .thingsTooltip(statusHelpText.map { "\(proj.title) — \($0)" } ?? proj.title)
-        .thingsDropTarget(cornerRadius: 10) { payloads in
+        .thingsDropTarget(
+            cornerRadius: 10,
+            onExternalProvidersDrop: { providers in
+                store.handleExternalDropProviders(providers, onto: dest)
+            }
+        ) { payloads in
             store.dropTasks(payloads, onto: dest)
         }
         .contextMenu {

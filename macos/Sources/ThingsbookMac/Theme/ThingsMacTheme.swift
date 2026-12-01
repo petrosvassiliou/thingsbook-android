@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import UniformTypeIdentifiers
 import ThingsbookCore
 
 public enum ThingsMacPalette {
@@ -706,6 +707,7 @@ public struct ThingsDropTargetModifier: ViewModifier {
     public let cornerRadius: CGFloat
     public let isCapsule: Bool
     public let onSpringLoad: (() -> Void)?
+    public let onExternalProvidersDrop: (([NSItemProvider]) -> Bool)?
     public let onDropPayloads: ([String]) -> Bool
 
     @State private var isDropTargeted = false
@@ -716,16 +718,19 @@ public struct ThingsDropTargetModifier: ViewModifier {
         cornerRadius: CGFloat = 12,
         isCapsule: Bool = false,
         onSpringLoad: (() -> Void)? = nil,
+        onExternalProvidersDrop: (([NSItemProvider]) -> Bool)? = nil,
         onDropPayloads: @escaping ([String]) -> Bool
     ) {
         self.cornerRadius = cornerRadius
         self.isCapsule = isCapsule
         self.onSpringLoad = onSpringLoad
+        self.onExternalProvidersDrop = onExternalProvidersDrop
         self.onDropPayloads = onDropPayloads
     }
 
+    @ViewBuilder
     public func body(content: Content) -> some View {
-        content
+        let decorated = content
             .scaleEffect(isSpringPulsing ? 1.022 : 1.0)
             .overlay {
                 if isDropTargeted {
@@ -749,33 +754,55 @@ public struct ThingsDropTargetModifier: ViewModifier {
                 }
             }
             .animation(.easeOut(duration: 0.12), value: isDropTargeted)
-            .dropDestination(for: String.self) { payloads, _ in
-                cancelSpringLoad()
-                return onDropPayloads(payloads)
-            } isTargeted: { targeted in
-                isDropTargeted = targeted
-                if targeted, let onSpringLoad {
-                    springLoadTask?.cancel()
-                    springLoadTask = Task { @MainActor in
-                        try? await Task.sleep(nanoseconds: 500_000_000)
-                        guard !Task.isCancelled, isDropTargeted else { return }
-                        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .default)
-                        withAnimation(.easeOut(duration: 0.12)) {
-                            isSpringPulsing = true
-                        }
-                        onSpringLoad()
-                        try? await Task.sleep(nanoseconds: 140_000_000)
-                        withAnimation(.easeOut(duration: 0.14)) {
-                            isSpringPulsing = false
-                        }
-                    }
-                } else {
-                    cancelSpringLoad()
-                }
-            }
             .onDisappear {
                 cancelSpringLoad()
             }
+
+        if let onExternalProvidersDrop {
+            decorated
+                .onDrop(
+                    of: [UTType.fileURL, UTType.url, UTType.utf8PlainText, UTType.plainText],
+                    isTargeted: Binding(
+                        get: { isDropTargeted },
+                        set: { targeted in
+                            handleTargetingChange(targeted)
+                        }
+                    )
+                ) { providers in
+                    cancelSpringLoad()
+                    return onExternalProvidersDrop(providers)
+                }
+        } else {
+            decorated
+                .dropDestination(for: String.self) { payloads, _ in
+                    cancelSpringLoad()
+                    return onDropPayloads(payloads)
+                } isTargeted: { targeted in
+                    handleTargetingChange(targeted)
+                }
+        }
+    }
+
+    private func handleTargetingChange(_ targeted: Bool) {
+        isDropTargeted = targeted
+        if targeted, let onSpringLoad {
+            springLoadTask?.cancel()
+            springLoadTask = Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                guard !Task.isCancelled, isDropTargeted else { return }
+                NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .default)
+                withAnimation(.easeOut(duration: 0.12)) {
+                    isSpringPulsing = true
+                }
+                onSpringLoad()
+                try? await Task.sleep(nanoseconds: 140_000_000)
+                withAnimation(.easeOut(duration: 0.14)) {
+                    isSpringPulsing = false
+                }
+            }
+        } else {
+            cancelSpringLoad()
+        }
     }
 
     private func cancelSpringLoad() {
@@ -796,6 +823,7 @@ public extension View {
         cornerRadius: CGFloat = 12,
         isCapsule: Bool = false,
         onSpringLoad: (() -> Void)? = nil,
+        onExternalProvidersDrop: (([NSItemProvider]) -> Bool)? = nil,
         onDropPayloads: @escaping ([String]) -> Bool
     ) -> some View {
         modifier(
@@ -803,6 +831,7 @@ public extension View {
                 cornerRadius: cornerRadius,
                 isCapsule: isCapsule,
                 onSpringLoad: onSpringLoad,
+                onExternalProvidersDrop: onExternalProvidersDrop,
                 onDropPayloads: onDropPayloads
             )
         )

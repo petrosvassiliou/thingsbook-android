@@ -319,7 +319,7 @@ public struct AttachmentsStripView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 9) {
                     ForEach(attachments) { att in
-                        AttachmentChipCard(store: store, attachment: att)
+                        AttachmentChipCard(store: store, attachment: att, siblingAttachments: attachments)
                     }
                 }
                 .padding(.vertical, 2)
@@ -331,6 +331,7 @@ public struct AttachmentsStripView: View {
 private struct AttachmentChipCard: View {
     @ObservedObject var store: ThingsbookStore
     let attachment: TaskAttachment
+    var siblingAttachments: [TaskAttachment] = []
     @State private var isHovering = false
 
     var body: some View {
@@ -393,9 +394,12 @@ private struct AttachmentChipCard: View {
             isHovering = hovering
         }
         .onTapGesture {
-            store.previewingAttachment = attachment
+            store.presentAttachmentPreview(attachment, in: siblingAttachments)
         }
         .contextMenu {
+            Button(store.tr("macos_action_quicklook")) {
+                store.presentAttachmentPreview(attachment, in: siblingAttachments)
+            }
             Button(store.tr("macos_attachment_preview_title")) {
                 store.previewingAttachment = attachment
             }

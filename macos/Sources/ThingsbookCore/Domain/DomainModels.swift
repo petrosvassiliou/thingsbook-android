@@ -1898,6 +1898,22 @@ public struct SavedPerspective: Codable, Identifiable, Equatable, Hashable, Send
     }
 }
 
+public enum MacDockBadgeMode: String, Codable, CaseIterable, Sendable, Identifiable {
+    case today = "TODAY"
+    case todayAndInbox = "TODAY_AND_INBOX"
+    case off = "OFF"
+
+    public var id: String { rawValue }
+
+    public static func normalized(_ raw: String?) -> MacDockBadgeMode {
+        guard let up = raw?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(),
+              let match = MacDockBadgeMode(rawValue: up) else {
+            return .today
+        }
+        return match
+    }
+}
+
 public struct AppPreferences: Codable, Equatable, Sendable {
     public var localOnlyDbMode: Bool
     public var sidebarVisible: Bool
@@ -1920,6 +1936,7 @@ public struct AppPreferences: Codable, Equatable, Sendable {
     public var workdayStartMinutes: Int
     public var workdayEndMinutes: Int
     public var themeMode: String
+    public var dockBadgeMode: String
 
     public init(
         localOnlyDbMode: Bool = false,
@@ -1942,7 +1959,8 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         areaViewModes: [String: String] = [:],
         workdayStartMinutes: Int = TodayCapacityCalculator.defaultWorkdayStartMinutes,
         workdayEndMinutes: Int = TodayCapacityCalculator.defaultWorkdayEndMinutes,
-        themeMode: String = "system"
+        themeMode: String = "system",
+        dockBadgeMode: String = MacDockBadgeMode.today.rawValue
     ) {
         self.localOnlyDbMode = localOnlyDbMode
         self.sidebarVisible = sidebarVisible
@@ -1969,6 +1987,7 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         self.workdayStartMinutes = normalizedBounds.startMinutes
         self.workdayEndMinutes = normalizedBounds.endMinutes
         self.themeMode = themeMode
+        self.dockBadgeMode = MacDockBadgeMode.normalized(dockBadgeMode).rawValue
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -1977,7 +1996,7 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         case biometricLockEnabled, autoUpdateCheckEnabled, includeBetaUpdates
         case hideSampleSetupBanner, menuBarSelectedProjectId
         case tagSortMode, viewSortMode, savedPerspectives
-        case areaViewModes, workdayStartMinutes, workdayEndMinutes, themeMode
+        case areaViewModes, workdayStartMinutes, workdayEndMinutes, themeMode, dockBadgeMode
     }
 
     public init(from decoder: Decoder) throws {
@@ -2006,6 +2025,8 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         self.workdayStartMinutes = normalizedBounds.startMinutes
         self.workdayEndMinutes = normalizedBounds.endMinutes
         self.themeMode = try c.decodeIfPresent(String.self, forKey: .themeMode) ?? "system"
+        let rawDockBadge = try c.decodeIfPresent(String.self, forKey: .dockBadgeMode)
+        self.dockBadgeMode = MacDockBadgeMode.normalized(rawDockBadge).rawValue
     }
 
     private static let storageKey = "thingsbook_macos_preferences_v1"

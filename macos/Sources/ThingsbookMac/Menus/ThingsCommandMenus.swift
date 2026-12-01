@@ -213,6 +213,15 @@ public struct ThingsCommandMenus: Commands {
             .disabled(isCommandBlocked)
         }
 
+        CommandGroup(replacing: .printItem) {
+            Button(activeStore.tr("macos_action_print")) {
+                guard !isCommandBlocked else { return }
+                activeStore.printCurrentView()
+            }
+            .keyboardShortcut("p", modifiers: [.command])
+            .disabled(isCommandBlocked)
+        }
+
         CommandGroup(replacing: .undoRedo) {
             Button(activeStore.tr("action_undo")) {
                 if let responder = NSApp.keyWindow?.firstResponder, responder is NSTextView {

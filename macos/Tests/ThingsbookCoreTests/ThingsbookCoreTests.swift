@@ -409,12 +409,12 @@ final class ThingsbookCoreTests: XCTestCase {
     // MARK: - 7. v2.0.0-beta.11 AppUpdateService Beta Channel, Stable Isolation & Version Bump
 
     func testAppUpdateServiceSemanticVersioningAndBetaIsolationV181() {
-        XCTAssertEqual(AppUpdateService.currentVersion, "3.5.0")
-        XCTAssertEqual(AppUpdateService.displayVersion, "3.5.0")
-        XCTAssertEqual(AppUpdateService.currentBuildNumber, 135)
+        XCTAssertEqual(AppUpdateService.currentVersion, "3.6.0")
+        XCTAssertEqual(AppUpdateService.displayVersion, "3.6.0")
+        XCTAssertEqual(AppUpdateService.currentBuildNumber, 136)
         XCTAssertFalse(AppUpdateService.currentVersionIsPrerelease)
-        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.5.0", current: "3.4.1"))
-        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.5.0", current: "3.4.0"))
+        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.6.0", current: "3.5.0"))
+        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.6.0", current: "3.4.1"))
         XCTAssertFalse(AppUpdateService.resolveEffectiveIncludeBeta(requested: false))
         XCTAssertTrue(AppUpdateService.resolveEffectiveIncludeBeta(requested: true))
         XCTAssertFalse(AppUpdateService.isSemanticNewer(remote: "3.0.0-beta.19", current: "2.5.0", includeBeta: false))
@@ -7708,6 +7708,86 @@ final class ThingsbookCoreTests: XCTestCase {
             XCTAssertNotEqual(ThingsStrings.shared.text("macos_new_window", lang: lang), "macos_new_window")
             XCTAssertNotEqual(ThingsStrings.shared.text("macos_open_in_new_window", lang: lang), "macos_open_in_new_window")
             XCTAssertNotEqual(ThingsStrings.shared.text("macos_global_quick_entry", lang: lang), "macos_global_quick_entry")
+        }
+    }
+
+    func testV360MacNativeGroups4And5SystemEcosystemContracts() throws {
+        let macosRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+
+        // 1. Domain: MacDockBadgeMode & CoreSpotlight identifier round-trip
+        XCTAssertEqual(MacDockBadgeMode.normalized(nil), .today)
+        XCTAssertEqual(MacDockBadgeMode.normalized("today_and_inbox"), .todayAndInbox)
+        XCTAssertEqual(MacDockBadgeMode.normalized("off"), .off)
+        let defaultPrefs = AppPreferences()
+        XCTAssertEqual(defaultPrefs.dockBadgeMode, MacDockBadgeMode.today.rawValue)
+
+        let taskSpotId = MacSpotlightIndexService.taskIdentifier(for: "t-42")
+        let projSpotId = MacSpotlightIndexService.projectIdentifier(for: "p-99")
+        XCTAssertEqual(MacSpotlightIndexService.parseIdentifier(taskSpotId), .task("t-42"))
+        XCTAssertEqual(MacSpotlightIndexService.parseIdentifier(projSpotId), .project("p-99"))
+        XCTAssertNil(MacSpotlightIndexService.parseIdentifier("invalid:id"))
+
+        // 2. Source contracts across Group 4 & Group 5 modules
+        let storeSource = try String(
+            contentsOf: macosRoot.appendingPathComponent("Sources/ThingsbookMac/State/ThingsbookStore.swift"),
+            encoding: .utf8
+        )
+        let mainWorkspaceSource = try String(
+            contentsOf: macosRoot.appendingPathComponent("Sources/ThingsbookMac/Views/MainWorkspaceView.swift"),
+            encoding: .utf8
+        )
+        let integrationsSource = try String(
+            contentsOf: macosRoot.appendingPathComponent("Sources/ThingsbookMac/Views/MacSystemIntegrations.swift"),
+            encoding: .utf8
+        )
+        let macAppSource = try String(
+            contentsOf: macosRoot.appendingPathComponent("Sources/ThingsbookMac/ThingsbookMacApp.swift"),
+            encoding: .utf8
+        )
+        let menusSource = try String(
+            contentsOf: macosRoot.appendingPathComponent("Sources/ThingsbookMac/Menus/ThingsCommandMenus.swift"),
+            encoding: .utf8
+        )
+        let attachmentSource = try String(
+            contentsOf: macosRoot.appendingPathComponent("Sources/ThingsbookMac/Views/AttachmentComponentsView.swift"),
+            encoding: .utf8
+        )
+        let settingsSource = try String(
+            contentsOf: macosRoot.appendingPathComponent("Sources/ThingsbookMac/Views/SettingsWindowView.swift"),
+            encoding: .utf8
+        )
+
+        // Group 4: Keyboard list navigation & reordering, Dock badge, and external Safari/Mail/Finder drop-to-create
+        XCTAssertTrue(storeSource.contains("public func stepTaskSelection(direction: Int, extendRange: Bool = false)"))
+        XCTAssertTrue(storeSource.contains("public func reorderSelectedTaskByKeyboard(direction: Int) -> Bool"))
+        XCTAssertTrue(mainWorkspaceSource.contains("store.stepTaskSelection(direction: direction"))
+        XCTAssertTrue(mainWorkspaceSource.contains("store.reorderSelectedTaskByKeyboard(direction: direction)"))
+        XCTAssertTrue(storeSource.contains("public var resolvedDockBadgeText: String?"))
+        XCTAssertTrue(storeSource.contains("app.dockTile.badgeLabel = nextBadge"))
+        XCTAssertTrue(settingsSource.contains("macos_dock_badge_title"))
+        XCTAssertTrue(storeSource.contains("public func handleExternalDropProviders("))
+        XCTAssertTrue(storeSource.contains("public static func extractExternalDropTitleAndNotes("))
+
+        // Group 5: CoreSpotlight, QLPreviewPanel Quick Look, NSSharingServicePicker Share, & NSPrintOperation ⌘P Print
+        XCTAssertTrue(macAppSource.contains("CSSearchableItemActionType"))
+        XCTAssertTrue(macAppSource.contains("store.navigateToSpotlightTarget(target)"))
+        XCTAssertTrue(integrationsSource.contains("public final class MacQuickLookCoordinator: NSObject, QLPreviewPanelDataSource, QLPreviewPanelDelegate"))
+        XCTAssertTrue(integrationsSource.contains("public struct MacShareMenuButton: View"))
+        XCTAssertTrue(integrationsSource.contains("NSSharingServicePicker(items: items)"))
+        XCTAssertTrue(integrationsSource.contains("public enum MacPrintChecklistService"))
+        XCTAssertTrue(integrationsSource.contains("NSPrintOperation(view: textView, printInfo: printInfo)"))
+        XCTAssertTrue(attachmentSource.contains("store.presentAttachmentPreview(attachment, in: siblingAttachments)"))
+        XCTAssertTrue(menusSource.contains("CommandGroup(replacing: .printItem)"))
+        XCTAssertTrue(menusSource.contains(".keyboardShortcut(\"p\", modifiers: [.command])"))
+
+        for lang in [AppLanguage.en, .de, .fr, .it, .es] {
+            XCTAssertNotEqual(ThingsStrings.shared.text("macos_dock_badge_title", lang: lang), "macos_dock_badge_title")
+            XCTAssertNotEqual(ThingsStrings.shared.text("macos_action_share", lang: lang), "macos_action_share")
+            XCTAssertNotEqual(ThingsStrings.shared.text("macos_action_print", lang: lang), "macos_action_print")
+            XCTAssertNotEqual(ThingsStrings.shared.text("macos_action_quicklook", lang: lang), "macos_action_quicklook")
         }
     }
 }

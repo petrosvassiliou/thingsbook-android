@@ -75,6 +75,9 @@ public final class ThingsbookStore: ObservableObject {
             if oldValue.themeMode != preferences.themeMode {
                 applyThemeModeToApp()
             }
+            if oldValue.dockBadgeMode != preferences.dockBadgeMode || oldValue.biometricLockEnabled != preferences.biometricLockEnabled {
+                syncDockBadgeAndSpotlightIndex()
+            }
         }
     }
     @Published public var selectedDestination: NavigationDestination = .smartView(.today) {
@@ -223,6 +226,8 @@ public final class ThingsbookStore: ObservableObject {
     @Published public var magicPlusActiveDrop: MacMagicPlusResolvedDrop? = nil
     @Published public var newlyCreatedHeadingId: String? = nil
     @Published public var pendingUpcomingScrollEpochDay: Int? = nil
+    @Published public var pendingScrollToTaskId: String? = nil
+    private var selectionRangeAnchorTaskId: String? = nil
     public var registeredMagicPlusSlots: [MacMagicPlusSlotGeometry] = []
     public var flushOpenTaskModalDrafts: (() -> Void)? = nil
     public var flushOpenTaskModalToken: UUID? = nil
@@ -327,7 +332,13 @@ public final class ThingsbookStore: ObservableObject {
     @Published public private(set) var calendarNowMillis: Int64 = Int64(Date().timeIntervalSince1970 * 1000.0)
     private var lastObservedEpochDay: Int = DateEpochConverter.epochDay(for: Date())
     @Published public var availableCalendars: [MacCalendarInfo] = []
-    @Published public var isLocked = false
+    @Published public var isLocked = false {
+        didSet {
+            if oldValue != isLocked {
+                syncDockBadgeAndSpotlightIndex()
+            }
+        }
+    }
     @Published public var availableUpdate: ReleaseUpdateInfo? = nil
     @Published public var updatePhase: MacInAppUpdatePhase = .idle
     @Published public var toastMessage: String? = nil
@@ -616,6 +627,79 @@ public final class ThingsbookStore: ObservableObject {
            isCurrentDestinationInlineListCapable,
            !currentVisibleTaskIdsInOrder().contains(expId) {
             expandedTaskId = nil
+        }
+
+        syncDockBadgeAndSpotlightIndex()
+    }
+
+    public var resolvedDockBadgeText: String? {
+        guard !isLocked else { return nil }
+        let mode = MacDockBadgeMode.normalized(preferences.dockBadgeMode)
+        let count: Int
+        switch mode {
+        case .off:
+            return nil
+        case .today:
+            count = todayDaytimeTasks.count + thisEveningTasks.count
+        case .todayAndInbox:
+            count = todayDaytimeTasks.count + thisEveningTasks.count + inboxTasks.count
+        }
+        return count > 0 ? "\(count)" : nil
+    }
+
+    public func syncDockBadgeAndSpotlightIndex() {
+        guard primaryStore == nil else { return }
+        if let app = NSApp {
+            let nextBadge = resolvedDockBadgeText
+            if app.dockTile.badgeLabel != nextBadge {
+                app.dockTile.badgeLabel = nextBadge
+                app.dockTile.display()
+            }
+        }
+        MacSpotlightIndexService.shared.syncIndexDebounced(
+            openTasks: allOpenTasks,
+            activeProjects: projects,
+            areas: areas,
+            isPrivacyLocked: isLocked || preferences.biometricLockEnabled,
+            untitledTodoLabel: tr("macos_untitled_todo")
+        )
+    }
+
+    public func navigateToSpotlightTarget(_ target: MacSpotlightIdentifierTarget) {
+        guard !isLocked else { return }
+        switch target {
+        case .project(let pid):
+            if project(byId: pid) != nil {
+                selectedDestination = .project(pid)
+            }
+        case .task(let tid):
+            guard let matched = (allOpenTasks + logbookTasks).first(where: { $0.id == tid }) else { return }
+            if let pid = matched.projectId, project(byId: pid) != nil {
+                selectedDestination = .project(pid)
+            } else {
+                switch matched.scheduleState {
+                case .today, .thisEvening:
+                    selectedDestination = .smartView(.today)
+                case .upcoming:
+                    selectedDestination = .smartView(.upcoming)
+                case .anytime:
+                    selectedDestination = .smartView(.anytime)
+                case .someday:
+                    selectedDestination = .smartView(.someday)
+                case .inbox:
+                    selectedDestination = .smartView(.inbox)
+                }
+            }
+            if let hid = matched.headingId {
+                collapsedHeadingIds.remove(hid)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+                guard let self else { return }
+                self.selectedTaskIds = [tid]
+                self.lastSelectedTaskId = tid
+                self.pendingScrollToTaskId = tid
+                self.openTaskModal(tid)
+            }
         }
     }
 
@@ -1080,6 +1164,130 @@ public final class ThingsbookStore: ObservableObject {
         if lastSelectedTaskId != taskId {
             lastSelectedTaskId = taskId
         }
+        selectionRangeAnchorTaskId = taskId
+    }
+
+    // MARK: - Group 4: Keyboard List Navigation (↑/↓, ⇧↑/⇧↓) & Reordering (⌥↑/⌥↓)
+
+    public func stepTaskSelection(direction: Int, extendRange: Bool = false) {
+        guard !isTimelineFullScreen, direction != 0 else { return }
+        let visible = currentVisibleTaskIdsInOrder()
+        guard !visible.isEmpty else { return }
+
+        let currentFocusId = lastSelectedTaskId ?? selectedTaskIds.first
+        guard let currentId = currentFocusId,
+              let currentIdx = visible.firstIndex(of: currentId) else {
+            let initialId = direction > 0 ? visible[0] : visible[visible.count - 1]
+            selectedTaskIds = [initialId]
+            lastSelectedTaskId = initialId
+            selectionRangeAnchorTaskId = initialId
+            pendingScrollToTaskId = initialId
+            return
+        }
+
+        let nextIdx = min(max(0, currentIdx + (direction > 0 ? 1 : -1)), visible.count - 1)
+        let nextId = visible[nextIdx]
+
+        if extendRange {
+            let anchorId = selectionRangeAnchorTaskId ?? currentId
+            selectionRangeAnchorTaskId = anchorId
+            if let anchorIdx = visible.firstIndex(of: anchorId) {
+                let low = min(anchorIdx, nextIdx)
+                let high = max(anchorIdx, nextIdx)
+                selectedTaskIds = Set(visible[low...high])
+            } else {
+                selectedTaskIds.insert(nextId)
+            }
+            if selectedTaskIds.count > 1 {
+                expandedTaskId = nil
+            }
+            lastSelectedTaskId = nextId
+            pendingScrollToTaskId = nextId
+        } else {
+            if let expId = expandedTaskId, expId != nextId {
+                flushModalDraftsIfNeeded()
+                expandedTaskId = nil
+            }
+            selectedTaskIds = [nextId]
+            lastSelectedTaskId = nextId
+            selectionRangeAnchorTaskId = nextId
+            pendingScrollToTaskId = nextId
+        }
+    }
+
+    @discardableResult
+    public func reorderSelectedTaskByKeyboard(direction: Int) -> Bool {
+        guard !isTimelineFullScreen,
+              direction != 0,
+              selectedTaskIds.count == 1,
+              let taskId = selectedTaskIds.first,
+              let currentTask = allOpenTasks.first(where: { $0.id == taskId }) else {
+            return false
+        }
+
+        if preferences.viewSortMode != "manual" {
+            var nextPrefs = preferences
+            nextPrefs.viewSortMode = "manual"
+            preferences = nextPrefs
+        }
+
+        let peerTasks: [TaskItem] = {
+            switch selectedDestination {
+            case .smartView(let sv):
+                switch sv {
+                case .inbox:
+                    return filterTasksByActiveTag(inboxTasks)
+                case .today:
+                    return currentTask.scheduleState == .thisEvening
+                        ? filterTasksByActiveTag(thisEveningTasks)
+                        : filterTasksByActiveTag(todayDaytimeTasks)
+                case .upcoming:
+                    let filtered = filterTasksByActiveTag(upcomingTasks)
+                    let todayEpoch = DateEpochConverter.epochDay(for: Date())
+                    let targetDay = currentTask.whenDate.map { max(todayEpoch + 1, DateEpochConverter.epochDay(forMillis: $0)) } ?? Int.max
+                    return filtered.filter { t in
+                        let d = t.whenDate.map { max(todayEpoch + 1, DateEpochConverter.epochDay(forMillis: $0)) } ?? Int.max
+                        return d == targetDay
+                    }
+                case .anytime:
+                    return filterTasksByActiveTag(anytimeTasks).filter {
+                        $0.projectId == currentTask.projectId && $0.areaId == currentTask.areaId
+                    }
+                case .someday:
+                    return filterTasksByActiveTag(somedayTasks)
+                case .logbook, .trash:
+                    return []
+                }
+            case .project(let pid):
+                return tasksForProject(pid).filter { $0.headingId == currentTask.headingId }
+            case .area(let aid):
+                return looseTasksForArea(aid)
+            case .perspective(let pid):
+                guard let p = perspective(byId: pid) else { return [] }
+                return tasksForPerspective(p)
+            }
+        }()
+
+        guard let idx = peerTasks.firstIndex(where: { $0.id == taskId }) else { return false }
+        let neighborIdx = idx + (direction > 0 ? 1 : -1)
+        guard peerTasks.indices.contains(neighborIdx) else { return false }
+
+        let prevOrder: Double?
+        let nextOrder: Double?
+        if direction < 0 {
+            prevOrder = (neighborIdx > 0) ? peerTasks[neighborIdx - 1].sortOrder : nil
+            nextOrder = peerTasks[neighborIdx].sortOrder
+        } else {
+            prevOrder = peerTasks[neighborIdx].sortOrder
+            nextOrder = (neighborIdx + 1 < peerTasks.count) ? peerTasks[neighborIdx + 1].sortOrder : nil
+        }
+
+        try? database.reorderTask(taskId: taskId, prevOrder: prevOrder, nextOrder: nextOrder)
+        reloadSnapshot()
+        selectedTaskIds = [taskId]
+        lastSelectedTaskId = taskId
+        pendingScrollToTaskId = taskId
+        return true
     }
 
     public func openTaskModal(_ taskId: String, preferFloatingModal: Bool = false) {
@@ -1695,18 +1903,23 @@ public final class ThingsbookStore: ObservableObject {
 
     @discardableResult
     public func dropTasks(_ payloads: [String], onto destination: NavigationDestination) -> Bool {
-        let decodedIds = Self.decodeDragPayloads(payloads)
-        guard !decodedIds.isEmpty else { return false }
         if case .perspective = destination { return false }
+        let decodedIds = Self.decodeDragPayloads(payloads)
+        let knownTaskIds = Set((allOpenTasks + logbookTasks + trashedTasks).map(\.id))
+        let matchedTaskIds = decodedIds.filter { knownTaskIds.contains($0) }
 
-        if destination == .smartView(.trash) || destination == .smartView(.logbook) {
-            if let ft = focusTimer, decodedIds.contains(ft.taskId) {
-                stopFocusTimer()
-            }
-            NotificationReminderService.shared.cancelTaskReminders(taskIds: decodedIds)
+        if matchedTaskIds.isEmpty {
+            return createTasksFromExternalStrings(payloads, onto: destination)
         }
 
-        guard let result = try? database.moveTasksToDestination(decodedIds, destination: destination),
+        if destination == .smartView(.trash) || destination == .smartView(.logbook) {
+            if let ft = focusTimer, matchedTaskIds.contains(ft.taskId) {
+                stopFocusTimer()
+            }
+            NotificationReminderService.shared.cancelTaskReminders(taskIds: matchedTaskIds)
+        }
+
+        guard let result = try? database.moveTasksToDestination(matchedTaskIds, destination: destination),
               !result.snapshots.isEmpty else {
             return false
         }
@@ -3898,6 +4111,301 @@ public final class ThingsbookStore: ObservableObject {
             previewingAttachment = nil
         }
         try? database.deleteAttachment(attachment.id)
+    }
+
+    // MARK: - Group 4 & 5: External Safari / Mail / Finder Drop-to-Create, Share Items & Print
+
+    @discardableResult
+    public func createTasksFromExternalStrings(
+        _ rawStrings: [String],
+        onto destination: NavigationDestination
+    ) -> Bool {
+        if case .smartView(.trash) = destination { return false }
+        if case .smartView(.logbook) = destination { return false }
+        if case .perspective = destination { return false }
+
+        let targetQuickDest = resolveQuickDestination(from: destination)
+        var createdCount = 0
+
+        for raw in rawStrings {
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+
+            let (extractedTitle, extractedNotes) = Self.extractExternalDropTitleAndNotes(from: trimmed)
+            guard !extractedTitle.isEmpty else { continue }
+
+            let parsed = parseSmartSyntax(extractedTitle)
+            let finalTitle = parsed.cleanTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                ? extractedTitle
+                : parsed.cleanTitle
+
+            quickCaptureTask(
+                title: finalTitle,
+                notes: extractedNotes,
+                destination: targetQuickDest,
+                scheduleStateOverride: parsed.scheduleState,
+                whenDate: parsed.whenDate,
+                deadline: parsed.deadline,
+                durationMinutes: parsed.durationMinutes,
+                tagIds: parsed.matchedTagIds,
+                isMilestone: parsed.isMilestone,
+                isInProgress: parsed.isInProgress
+            )
+            createdCount += 1
+        }
+
+        if createdCount > 0 {
+            reloadSnapshot()
+            showToast(tr("macos_quick_share_saved"))
+            return true
+        }
+        return false
+    }
+
+    public func handleExternalDropProviders(
+        _ providers: [NSItemProvider],
+        onto destination: NavigationDestination
+    ) -> Bool {
+        guard !providers.isEmpty else { return false }
+        if case .perspective = destination { return false }
+
+        let fileProviders = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }
+        if !fileProviders.isEmpty {
+            if destination == .smartView(.trash) || destination == .smartView(.logbook) {
+                return false
+            }
+            for provider in fileProviders {
+                provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { [weak self] item, _ in
+                    let resolvedURL: URL? = {
+                        if let url = item as? URL { return url }
+                        if let data = item as? Data { return URL(dataRepresentation: data, relativeTo: nil) }
+                        if let str = item as? String { return URL(string: str) }
+                        return nil
+                    }()
+                    guard let fileURL = resolvedURL, fileURL.isFileURL else { return }
+                    Task { @MainActor [weak self] in
+                        self?.createTaskFromDroppedFileURL(fileURL, onto: destination)
+                    }
+                }
+            }
+            return true
+        }
+
+        let textTypeIds = [UTType.utf8PlainText.identifier, UTType.plainText.identifier]
+        let textProviders = providers.filter { p in
+            textTypeIds.contains(where: { p.hasItemConformingToTypeIdentifier($0) })
+        }
+        if !textProviders.isEmpty {
+            for provider in textProviders {
+                let matchedType = textTypeIds.first(where: { provider.hasItemConformingToTypeIdentifier($0) }) ?? UTType.plainText.identifier
+                provider.loadItem(forTypeIdentifier: matchedType, options: nil) { [weak self] item, _ in
+                    let text: String? = {
+                        if let s = item as? String { return s }
+                        if let d = item as? Data { return String(data: d, encoding: .utf8) }
+                        if let u = item as? URL { return u.absoluteString }
+                        return nil
+                    }()
+                    guard let clean = text?.trimmingCharacters(in: .whitespacesAndNewlines), !clean.isEmpty else { return }
+                    Task { @MainActor [weak self] in
+                        _ = self?.dropTasks([clean], onto: destination)
+                    }
+                }
+            }
+            return true
+        }
+
+        let urlProviders = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.url.identifier) }
+        if !urlProviders.isEmpty {
+            for provider in urlProviders {
+                provider.loadItem(forTypeIdentifier: UTType.url.identifier, options: nil) { [weak self] item, _ in
+                    let resolvedURL: URL? = {
+                        if let u = item as? URL { return u }
+                        if let d = item as? Data { return URL(dataRepresentation: d, relativeTo: nil) }
+                        if let s = item as? String { return URL(string: s) }
+                        return nil
+                    }()
+                    guard let webURL = resolvedURL else { return }
+                    Task { @MainActor [weak self] in
+                        _ = self?.createTasksFromExternalStrings([webURL.absoluteString], onto: destination)
+                    }
+                }
+            }
+            return true
+        }
+
+        return false
+    }
+
+    private func createTaskFromDroppedFileURL(_ fileURL: URL, onto destination: NavigationDestination) {
+        let rawBaseName = fileURL.deletingPathExtension().lastPathComponent
+            .replacingOccurrences(of: "_", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = rawBaseName.isEmpty ? fileURL.lastPathComponent : rawBaseName
+
+        let todayEpoch = DateEpochConverter.startOfDayMillis(for: Date())
+        var sched: ScheduleState = .inbox
+        var whenMillis: Int64? = nil
+        var projId: String? = nil
+        var areaId: String? = nil
+
+        switch destination {
+        case .smartView(.inbox):
+            sched = .inbox
+        case .smartView(.today):
+            sched = .today
+            whenMillis = todayEpoch
+        case .smartView(.upcoming):
+            sched = .upcoming
+            let tmr = Calendar.current.date(byAdding: .day, value: 1, to: Date()) ?? Date()
+            whenMillis = DateEpochConverter.startOfDayMillis(for: tmr)
+        case .smartView(.anytime):
+            sched = .anytime
+        case .smartView(.someday):
+            sched = .someday
+        case .project(let pid):
+            sched = .anytime
+            projId = pid
+            areaId = project(byId: pid)?.areaId
+        case .area(let aid):
+            sched = .anytime
+            areaId = aid
+        default:
+            sched = .inbox
+        }
+
+        guard let created = try? database.createTask(
+            title: title,
+            notes: "",
+            scheduleState: sched,
+            whenDate: whenMillis,
+            projectId: projId,
+            areaId: areaId
+        ) else { return }
+
+        attachDroppedURLs([fileURL], taskId: created.id, projectId: nil)
+        reloadSnapshot()
+        showToast(tr("macos_quick_share_saved"))
+    }
+
+    private func resolveQuickDestination(from destination: NavigationDestination) -> QuickShareDestination {
+        switch destination {
+        case .smartView(.today): return .today
+        case .smartView(.anytime): return .anytime
+        case .smartView(.someday): return .someday
+        case .area(let aid): return .area(aid)
+        case .project(let pid): return .project(pid)
+        default: return .inbox
+        }
+    }
+
+    public static func extractExternalDropTitleAndNotes(from raw: String) -> (title: String, notes: String) {
+        let lines = raw
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        guard let first = lines.first else { return ("", "") }
+
+        if lines.count == 1, let url = URL(string: first), let scheme = url.scheme?.lowercased(),
+           ["http", "https", "message", "mailto"].contains(scheme) {
+            let readableTitle = humanReadableTitle(for: url)
+            return (readableTitle, first)
+        }
+
+        if lines.count >= 2,
+           let secondURL = URL(string: lines[1]),
+           secondURL.scheme != nil,
+           URL(string: first)?.scheme == nil {
+            let extra = lines.dropFirst().joined(separator: "\n")
+            return (String(first.prefix(240)), extra)
+        }
+
+        let title = String(first.prefix(240))
+        let notes = lines.dropFirst().joined(separator: "\n")
+        return (title, notes)
+    }
+
+    private static func humanReadableTitle(for url: URL) -> String {
+        if url.scheme?.lowercased() == "message" {
+            return "Email"
+        }
+        if url.scheme?.lowercased() == "mailto" {
+            let stripped = String(url.absoluteString.dropFirst(7))
+            return stripped.removingPercentEncoding ?? url.absoluteString
+        }
+        let host = (url.host ?? "").replacingOccurrences(of: "www.", with: "")
+        let pathSlug = url.deletingPathExtension().lastPathComponent
+            .removingPercentEncoding?
+            .replacingOccurrences(of: "-", with: " ")
+            .replacingOccurrences(of: "_", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+
+        if !pathSlug.isEmpty && pathSlug != "/" && pathSlug.lowercased() != "index" {
+            let capitalized = pathSlug.prefix(1).uppercased() + pathSlug.dropFirst()
+            return host.isEmpty ? capitalized : "\(capitalized) (\(host))"
+        }
+        return host.isEmpty ? url.absoluteString : host
+    }
+
+    public func shareItems(for task: TaskItem) -> [Any] {
+        flushModalDraftsIfNeeded()
+        let fresh = self.taskIncludingTrash(byId: task.id) ?? task
+        let markdown = TaskItem.formatMarkdown(fresh, untitledFallback: tr("macos_untitled_todo"))
+        var items: [Any] = [markdown]
+        for att in fresh.attachments {
+            if let fileURL = database.resolveAttachmentURL(att),
+               FileManager.default.fileExists(atPath: fileURL.path) {
+                items.append(fileURL)
+            }
+        }
+        return items
+    }
+
+    public func shareItems(for project: Project) -> [Any] {
+        flushModalDraftsIfNeeded()
+        var lines: [String] = ["# \(project.title)"]
+        let cleanNotes = project.notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !cleanNotes.isEmpty {
+            lines.append(cleanNotes)
+        }
+        let open = tasksForProject(project.id)
+        let headings = (headingsByProject[project.id] ?? []).filter { !$0.isDeleted && !$0.isArchived }
+        let validIds = Set(headings.map(\.id))
+        let unheaded = open.filter { $0.headingId == nil || !validIds.contains($0.headingId!) }
+        for t in unheaded {
+            lines.append(TaskItem.formatMarkdown(t, untitledFallback: tr("macos_untitled_todo")))
+        }
+        for h in headings {
+            let sec = open.filter { $0.headingId == h.id }
+            if !sec.isEmpty {
+                lines.append("\n## \(h.title)")
+                for t in sec {
+                    lines.append(TaskItem.formatMarkdown(t, untitledFallback: tr("macos_untitled_todo")))
+                }
+            }
+        }
+        var items: [Any] = [lines.joined(separator: "\n")]
+        for att in (projectAttachments[project.id] ?? []) {
+            if let fileURL = database.resolveAttachmentURL(att),
+               FileManager.default.fileExists(atPath: fileURL.path) {
+                items.append(fileURL)
+            }
+        }
+        return items
+    }
+
+    public func printCurrentView() {
+        MacPrintChecklistService.printCurrentDestination(store: self)
+    }
+
+    public func presentAttachmentPreview(_ attachment: TaskAttachment, in pool: [TaskAttachment] = []) {
+        let list = pool.isEmpty ? [attachment] : pool
+        if !MacQuickLookCoordinator.shared.presentQuickLook(
+            attachments: list,
+            initialAttachment: attachment,
+            database: database
+        ) {
+            previewingAttachment = attachment
+        }
     }
 
     @discardableResult

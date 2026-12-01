@@ -100,6 +100,7 @@ public struct SidebarView: View {
                 .padding(.horizontal, 12)
                 .padding(.top, 10)
                 .padding(.bottom, 6)
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             }
 
             Divider()
@@ -269,6 +270,8 @@ public struct SidebarView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 9)
         }
+        .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
+        .clipped()
         .background {
             ZStack {
                 MacVisualEffectBackground(material: .sidebar, blendingMode: .behindWindow)

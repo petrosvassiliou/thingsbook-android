@@ -409,12 +409,12 @@ final class ThingsbookCoreTests: XCTestCase {
     // MARK: - 7. v2.0.0-beta.11 AppUpdateService Beta Channel, Stable Isolation & Version Bump
 
     func testAppUpdateServiceSemanticVersioningAndBetaIsolationV181() {
-        XCTAssertEqual(AppUpdateService.currentVersion, "3.3.8")
-        XCTAssertEqual(AppUpdateService.displayVersion, "3.3.8")
-        XCTAssertEqual(AppUpdateService.currentBuildNumber, 129)
+        XCTAssertEqual(AppUpdateService.currentVersion, "3.3.9")
+        XCTAssertEqual(AppUpdateService.displayVersion, "3.3.9")
+        XCTAssertEqual(AppUpdateService.currentBuildNumber, 130)
         XCTAssertFalse(AppUpdateService.currentVersionIsPrerelease)
-        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.3.8", current: "3.3.7"))
-        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.3.8", current: "3.3.6"))
+        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.3.9", current: "3.3.8"))
+        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.3.9", current: "3.3.7"))
         XCTAssertFalse(AppUpdateService.resolveEffectiveIncludeBeta(requested: false))
         XCTAssertTrue(AppUpdateService.resolveEffectiveIncludeBeta(requested: true))
         XCTAssertFalse(AppUpdateService.isSemanticNewer(remote: "3.0.0-beta.19", current: "2.5.0", includeBeta: false))
@@ -7494,5 +7494,32 @@ final class ThingsbookCoreTests: XCTestCase {
         // Today Timeline & unscheduled rows in SmartViewCanvas also wrap full task titles without truncation
         XCTAssertTrue(smartCanvasSource.contains(".lineLimit(nil)"))
         XCTAssertTrue(smartCanvasSource.contains("ViewThatFits(in: .horizontal)"))
+
+        // v3.3.9: Split ToolbarItems (.navigation + .primaryAction), real window width clamping, adaptive Inspector width & hover action overlay
+        let mainWorkspaceSource = try String(
+            contentsOf: macosRoot.appendingPathComponent("Sources/ThingsbookMac/Views/MainWorkspaceView.swift"),
+            encoding: .utf8
+        )
+        let sidebarSource = try String(
+            contentsOf: macosRoot.appendingPathComponent("Sources/ThingsbookMac/Views/SidebarView.swift"),
+            encoding: .utf8
+        )
+        let inspectorSource = try String(
+            contentsOf: macosRoot.appendingPathComponent("Sources/ThingsbookMac/Views/WorkspaceInspectorPanelView.swift"),
+            encoding: .utf8
+        )
+
+        XCTAssertTrue(mainWorkspaceSource.contains("ToolbarItem(placement: .navigation)"))
+        XCTAssertTrue(mainWorkspaceSource.contains("ToolbarItem(placement: .primaryAction)"))
+        XCTAssertFalse(
+            mainWorkspaceSource.contains("unifiedDetailToolbar"),
+            "MainWorkspaceView must not pack the entire toolbar into a single fixed-width ToolbarItem that collapses into overflow »"
+        )
+        XCTAssertTrue(mainWorkspaceSource.contains("private var realAvailableDetailWidth: CGFloat"))
+        XCTAssertTrue(mainWorkspaceSource.contains("realAvailableDetailWidth >= 740"))
+        XCTAssertTrue(mainWorkspaceSource.contains("WorkspaceInspectorPanelView(store: store, width: inspectorPanelWidth)"))
+        XCTAssertTrue(sidebarSource.contains(".clipped()"))
+        XCTAssertTrue(inspectorSource.contains(".frame(width: width)"))
+        XCTAssertTrue(rowSource.contains("rowHoverActionsOverlay"))
     }
 }

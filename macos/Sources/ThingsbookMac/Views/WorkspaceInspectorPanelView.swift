@@ -5,6 +5,7 @@ import ThingsbookCore
 
 public struct WorkspaceInspectorPanelView: View {
     @ObservedObject var store: ThingsbookStore
+    public var width: CGFloat = 344
 
     @StateObject private var voiceDictation = MacVoiceDictationController()
     @State private var activeDraftTaskId: String? = nil
@@ -35,8 +36,9 @@ public struct WorkspaceInspectorPanelView: View {
     @FocusState private var isTitleFocused: Bool
     @FocusState private var isNotesFocused: Bool
 
-    public init(store: ThingsbookStore) {
+    public init(store: ThingsbookStore, width: CGFloat = 344) {
         self.store = store
+        self.width = width
     }
 
     private var singleSelectedTask: TaskItem? {
@@ -73,11 +75,12 @@ public struct WorkspaceInspectorPanelView: View {
                 .padding(.horizontal, 14)
                 .padding(.top, 14)
                 .padding(.bottom, 24)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             }
         }
-        .frame(width: 348)
+        .frame(width: width)
         .frame(maxHeight: .infinity, alignment: .top)
+        .clipped()
         .background {
             ZStack {
                 MacVisualEffectBackground(material: .underPageBackground, blendingMode: .withinWindow)
@@ -1354,6 +1357,7 @@ public struct WorkspaceInspectorPanelView: View {
                     .font(.system(size: 11, weight: .semibold, design: .rounded))
                     .foregroundStyle(ThingsMacPalette.accentBlue)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.82)
             }
 
             GeometryReader { geo in

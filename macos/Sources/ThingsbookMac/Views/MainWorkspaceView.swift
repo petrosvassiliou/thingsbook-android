@@ -14,6 +14,7 @@ public struct MainWorkspaceView: View {
     @State private var geoDetailWidth: CGFloat = 0
     @State private var splitDetailWidth: CGFloat = 0
     @State private var windowContentWidth: CGFloat = 0
+    @State private var rootViewportWidth: CGFloat = 0
     @State private var liveSidebarFrameWidth: CGFloat = 0
     @State private var isMagicPlusMenuOpen = false
     @State private var isMagicPlusHovered = false
@@ -32,27 +33,47 @@ public struct MainWorkspaceView: View {
         self.store = store
     }
 
+    private var realAvailableDetailWidth: CGFloat {
+        let rootW = max(windowContentWidth, rootViewportWidth)
+        if rootW > 400 {
+            if columnVisibility == .detailOnly {
+                return rootW
+            }
+            let sbW = (liveSidebarFrameWidth >= 180 && liveSidebarFrameWidth <= 380)
+                ? liveSidebarFrameWidth
+                : 256
+            return max(320, rootW - sbW)
+        }
+        if splitDetailWidth > 300 {
+            return splitDetailWidth
+        }
+        return geoDetailWidth > 300 ? geoDetailWidth : 880
+    }
+
     private var effectiveDetailWidth: Double {
         let preferredRaw: CGFloat
         if geoDetailWidth > 300, splitDetailWidth > 300 {
-            // Prefer GeometryReader unless it is momentarily reporting the unsplit full window width
             if windowContentWidth > 400, abs(geoDetailWidth - windowContentWidth) <= 12, splitDetailWidth < windowContentWidth - 100 {
                 preferredRaw = splitDetailWidth
             } else {
-                preferredRaw = geoDetailWidth
+                preferredRaw = min(geoDetailWidth, realAvailableDetailWidth)
             }
         } else if geoDetailWidth > 300 {
-            preferredRaw = geoDetailWidth
+            preferredRaw = min(geoDetailWidth, realAvailableDetailWidth)
         } else {
-            preferredRaw = splitDetailWidth
+            preferredRaw = realAvailableDetailWidth
         }
 
-        return MacToolbarLayoutMetrics.clampedInitialOrLiveDetailWidth(
+        let computed = MacToolbarLayoutMetrics.clampedInitialOrLiveDetailWidth(
             rawDetailWidth: Double(preferredRaw),
-            windowContentWidth: Double(windowContentWidth),
+            windowContentWidth: Double(max(windowContentWidth, rootViewportWidth)),
             sidebarFrameWidth: Double(liveSidebarFrameWidth),
             isSidebarCollapsed: columnVisibility == .detailOnly
         )
+        if max(windowContentWidth, rootViewportWidth) > 400 {
+            return min(computed, Double(realAvailableDetailWidth))
+        }
+        return computed
     }
 
     private var toolbarMetrics: MacToolbarLayoutMetrics {
@@ -85,14 +106,18 @@ public struct MainWorkspaceView: View {
     }
 
     private var canShowInspector: Bool {
-        geoDetailWidth >= 900 && !store.isTimelineFullScreen && !isWideProjectWorkspace
+        realAvailableDetailWidth >= 740 && !store.isTimelineFullScreen && !isWideProjectWorkspace
+    }
+
+    private var inspectorPanelWidth: CGFloat {
+        realAvailableDetailWidth < 860 ? 308 : 344
     }
 
     public var body: some View {
         ZStack {
             NavigationSplitView(columnVisibility: $columnVisibility) {
                 SidebarView(store: store)
-                    .navigationSplitViewColumnWidth(min: 252, ideal: 274, max: 340)
+                    .navigationSplitViewColumnWidth(min: 236, ideal: 256, max: 324)
             } detail: {
                 let isInspectorOpen = canShowInspector && store.isInspectorVisible
 
@@ -111,9 +136,10 @@ public struct MainWorkspaceView: View {
                                         .padding(.bottom, 4)
                                 }
                                 SmartViewCanvas(store: store, isInspectorOpen: isInspectorOpen)
+                                    .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
                                     .clipped()
                             }
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                            .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
 
                             // Bottom Overlays: Multi-select bar, Undo Banner, Toast & Magic Plus Button
                             if !store.isTimelineFullScreen {
@@ -136,23 +162,26 @@ public struct MainWorkspaceView: View {
                                 .padding(.bottom, 22)
                             }
                         }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
                         .coordinateSpace(name: MacMagicPlusCoordinateSpace.name)
 
                         if isInspectorOpen {
                             Divider()
-                            WorkspaceInspectorPanelView(store: store)
+                            WorkspaceInspectorPanelView(store: store, width: inspectorPanelWidth)
                                 .transition(.move(edge: .trailing).combined(with: .opacity))
                         }
                     }
+                    .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
                 }
+                .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
+                .clipped()
                 .background(
                     ThingsMacPalette.canvasBackground
                         .ignoresSafeArea(.container, edges: .top)
                 )
                 .background(
                     MacWindowTitlebarConfigurator(
-                        targetToolbarWidth: CGFloat(toolbarMetrics.totalBarWidth)
+                        targetToolbarWidth: CGFloat(toolbarMetrics.estimatedTotalControlsWidth)
                     ) { winW, sidebarW, measuredDetailW in
                         if winW > 300, abs(winW - windowContentWidth) >= 1.5 {
                             windowContentWidth = winW
@@ -187,8 +216,11 @@ public struct MainWorkspaceView: View {
                 .toolbarBackground(.hidden, for: .windowToolbar)
                 .toolbar {
                     if !store.isTimelineFullScreen {
+                        ToolbarItem(placement: .navigation) {
+                            quickFindToolbarButton(metrics: toolbarMetrics)
+                        }
                         ToolbarItem(placement: .primaryAction) {
-                            unifiedDetailToolbar(metrics: toolbarMetrics)
+                            detailToolbarActionsBar(metrics: toolbarMetrics)
                         }
                     }
                 }
@@ -233,6 +265,17 @@ public struct MainWorkspaceView: View {
                     .zIndex(60)
             }
         }
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+        .background(
+            GeometryReader { rootGeo in
+                Color.clear
+                    .onChange(of: rootGeo.size.width, initial: true) { _, newRootW in
+                        if newRootW > 300, abs(newRootW - rootViewportWidth) >= 1.5 {
+                            rootViewportWidth = newRootW
+                        }
+                    }
+            }
+        )
         .preferredColorScheme(store.resolvedColorScheme)
         .onAppear {
             store.openSettingsWindowHandler = { openSettings() }
@@ -1141,16 +1184,6 @@ public struct MainWorkspaceView: View {
     }
 
     // MARK: - Adaptive Top Toolbar Controls
-
-    private func unifiedDetailToolbar(metrics: MacToolbarLayoutMetrics) -> some View {
-        HStack(spacing: 0) {
-            quickFindToolbarButton(metrics: metrics)
-            Spacer(minLength: CGFloat(metrics.centerGap))
-            detailToolbarActionsBar(metrics: metrics)
-        }
-        .frame(width: CGFloat(metrics.totalBarWidth), height: CGFloat(metrics.buttonHeight))
-        .fixedSize(horizontal: true, vertical: false)
-    }
 
     private var isToolbarDisabled: Bool {
         store.isLocked || store.isTimelineFullScreen

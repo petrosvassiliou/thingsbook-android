@@ -158,8 +158,8 @@ public struct TaskRowCardView: View {
     }
 
     @ViewBuilder
-    private var rowHoverActionsBar: some View {
-        let showHoverActions = isHoveringRow || isRowWhenPopoverOpen
+    private var rowHoverActionsOverlay: some View {
+        let showHoverActions = !isInlineQuickEditing && (isHoveringRow || isRowWhenPopoverOpen)
         HStack(spacing: 3) {
             rowHoverActionButton(
                 systemImage: "pencil",
@@ -188,6 +188,19 @@ public struct TaskRowCardView: View {
                 store.openTaskModal(task.id)
             }
         }
+        .padding(.horizontal, 4)
+        .padding(.vertical, 3)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(ThingsMacPalette.cardSurface.opacity(0.96))
+                .shadow(color: Color.black.opacity(0.08), radius: 4, x: 0, y: 1)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.75)
+        )
+        .padding(.trailing, 8)
+        .padding(.top, 5)
         .opacity(showHoverActions ? 1.0 : 0.0)
         .allowsHitTesting(showHoverActions)
     }
@@ -567,7 +580,6 @@ public struct TaskRowCardView: View {
                         .padding(.top, 1.5)
                     titleAndSubtitleBlock(singleLineFixed: false)
                         .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-                    rowHoverActionsBar
                 }
             } else {
                 // Only use the single-line layout when 100% of the task title + subtitle AND all badges fit without truncating a single character;
@@ -580,7 +592,6 @@ public struct TaskRowCardView: View {
                         Spacer(minLength: 10)
                         HStack(spacing: 6) {
                             collapsedMetadataBadgesContent
-                            rowHoverActionsBar
                         }
                         .fixedSize(horizontal: true, vertical: false)
                     }
@@ -591,7 +602,6 @@ public struct TaskRowCardView: View {
                                 .padding(.top, 1.5)
                             titleAndSubtitleBlock(singleLineFixed: false)
                                 .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-                            rowHoverActionsBar
                         }
 
                         ThingsFlowLayout(horizontalSpacing: 6, verticalSpacing: 5) {
@@ -606,6 +616,9 @@ public struct TaskRowCardView: View {
         .opacity(isActivelyBlocked ? 0.62 : 1.0)
         .padding(.horizontal, 12)
         .padding(.vertical, 8.5)
+        .overlay(alignment: .topTrailing) {
+            rowHoverActionsOverlay
+        }
         .background(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(

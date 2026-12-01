@@ -206,23 +206,25 @@ private struct MenuBarLockedPopoverView: View {
 
             Divider()
 
-            HStack {
+            HStack(spacing: 8) {
                 Button(store.tr("macos_menubar_open_app")) {
                     openWindow(id: "main")
                     NSApplication.shared.activate(ignoringOtherApps: true)
                 }
                 .font(.system(size: 12))
+                .fixedSize(horizontal: true, vertical: false)
 
-                Spacer()
+                Spacer(minLength: 8)
 
                 Button(store.tr("macos_menubar_quit")) {
                     NSApplication.shared.terminate(nil)
                 }
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
+                .fixedSize(horizontal: true, vertical: false)
             }
         }
         .padding(18)
-        .frame(width: 320)
+        .frame(width: 368)
     }
 }

@@ -409,12 +409,12 @@ final class ThingsbookCoreTests: XCTestCase {
     // MARK: - 7. v2.0.0-beta.11 AppUpdateService Beta Channel, Stable Isolation & Version Bump
 
     func testAppUpdateServiceSemanticVersioningAndBetaIsolationV181() {
-        XCTAssertEqual(AppUpdateService.currentVersion, "3.4.0")
-        XCTAssertEqual(AppUpdateService.displayVersion, "3.4.0")
-        XCTAssertEqual(AppUpdateService.currentBuildNumber, 133)
+        XCTAssertEqual(AppUpdateService.currentVersion, "3.4.1")
+        XCTAssertEqual(AppUpdateService.displayVersion, "3.4.1")
+        XCTAssertEqual(AppUpdateService.currentBuildNumber, 134)
         XCTAssertFalse(AppUpdateService.currentVersionIsPrerelease)
-        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.4.0", current: "3.3.11"))
-        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.4.0", current: "3.3.10"))
+        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.4.1", current: "3.4.0"))
+        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.4.1", current: "3.3.11"))
         XCTAssertFalse(AppUpdateService.resolveEffectiveIncludeBeta(requested: false))
         XCTAssertTrue(AppUpdateService.resolveEffectiveIncludeBeta(requested: true))
         XCTAssertFalse(AppUpdateService.isSemanticNewer(remote: "3.0.0-beta.19", current: "2.5.0", includeBeta: false))
@@ -7610,5 +7610,20 @@ final class ThingsbookCoreTests: XCTestCase {
         XCTAssertTrue(rowSource.contains("performTrackpadSwipeRightAction()"))
         XCTAssertTrue(sidebarSource.contains("onSpringLoad: isCollapsed ?"))
         XCTAssertTrue(smartCanvasSource.contains("onSpringLoad: isCollapsed ?"))
+
+        // 4. v3.4.1: Menu Bar popover & locked popover prevent button/task text truncation across DE/FR/ES/IT/EN
+        let quickEntrySource = try String(
+            contentsOf: macosRoot.appendingPathComponent("Sources/ThingsbookMac/Views/QuickEntrySheetView.swift"),
+            encoding: .utf8
+        )
+        let macAppSource = try String(
+            contentsOf: macosRoot.appendingPathComponent("Sources/ThingsbookMac/ThingsbookMacApp.swift"),
+            encoding: .utf8
+        )
+        XCTAssertTrue(quickEntrySource.contains(".frame(width: isMenuBarPopover ? 452 : 460)"))
+        XCTAssertTrue(quickEntrySource.contains("private var footerActionRow: some View"))
+        XCTAssertTrue(quickEntrySource.contains("private var menuBarQuitButton: some View"))
+        XCTAssertTrue(quickEntrySource.contains(".fixedSize(horizontal: true, vertical: false)"))
+        XCTAssertTrue(macAppSource.contains(".frame(width: 368)"))
     }
 }

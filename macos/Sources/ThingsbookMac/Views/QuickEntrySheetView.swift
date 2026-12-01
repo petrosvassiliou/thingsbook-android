@@ -65,7 +65,9 @@ public struct QuickEntrySheetView: View {
                 }
                 Text(store.tr("topbar_tooltip_quick_entry"))
                     .font(.system(size: 14.5, weight: .bold))
-                Spacer()
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                Spacer(minLength: 8)
                 if isMenuBarPopover {
                     HStack(spacing: 4) {
                         Image(systemName: "sun.max.fill")
@@ -74,7 +76,9 @@ public struct QuickEntrySheetView: View {
                         Text("\(store.todayTotalBadgeCount) · \(store.tr("view_today"))")
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(ThingsMacPalette.accentBlue)
+                            .lineLimit(1)
                     }
+                    .fixedSize(horizontal: true, vertical: false)
                     .padding(.horizontal, 9)
                     .padding(.vertical, 3.5)
                     .background(
@@ -184,38 +188,45 @@ public struct QuickEntrySheetView: View {
                 }
             }
 
-            HStack(spacing: 10) {
-                Picker(store.tr("quick_share_destination_label"), selection: $selectedDestKey) {
-                    Text(store.tr("view_inbox")).tag("inbox")
-                    Text(store.tr("view_today")).tag("today")
-                    Text(store.tr("view_this_evening")).tag("evening")
-                    Text(store.tr("view_anytime")).tag("anytime")
-                    Text(store.tr("view_someday")).tag("someday")
-                    if !store.areas.isEmpty {
-                        Divider()
-                        ForEach(store.areas) { area in
-                            Text("▣ \(area.title)").tag("area:\(area.id)")
-                        }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) {
+                    destinationPicker
+                        .frame(maxWidth: hasDeadline ? 196 : 240)
+
+                    Toggle(store.tr("action_deadline"), isOn: $hasDeadline)
+                        .toggleStyle(.checkbox)
+                        .font(.system(size: 12))
+                        .fixedSize(horizontal: true, vertical: false)
+
+                    if hasDeadline {
+                        DatePicker("", selection: $deadlineDate, displayedComponents: [.date])
+                            .environment(\.locale, store.preferences.language.locale)
+                            .labelsHidden()
+                            .fixedSize(horizontal: true, vertical: false)
                     }
-                    if !activeProjects.isEmpty {
-                        Divider()
-                        ForEach(activeProjects) { proj in
-                            Text("📁 \(proj.title)").tag("proj:\(proj.id)")
-                        }
-                    }
+
+                    Spacer(minLength: 0)
                 }
-                .labelsHidden()
-                .frame(maxWidth: 195)
 
-                Toggle(store.tr("action_deadline"), isOn: $hasDeadline)
-                    .toggleStyle(.checkbox)
-                    .font(.system(size: 12))
+                VStack(alignment: .leading, spacing: 8) {
+                    destinationPicker
+                        .frame(maxWidth: .infinity, alignment: .leading)
 
-                if hasDeadline {
-                    DatePicker("", selection: $deadlineDate, displayedComponents: [.date])
-                        .environment(\.locale, store.preferences.language.locale)
-                        .labelsHidden()
-                        .frame(width: 105)
+                    HStack(spacing: 10) {
+                        Toggle(store.tr("action_deadline"), isOn: $hasDeadline)
+                            .toggleStyle(.checkbox)
+                            .font(.system(size: 12))
+                            .fixedSize(horizontal: true, vertical: false)
+
+                        if hasDeadline {
+                            DatePicker("", selection: $deadlineDate, displayedComponents: [.date])
+                                .environment(\.locale, store.preferences.language.locale)
+                                .labelsHidden()
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
+
+                        Spacer(minLength: 0)
+                    }
                 }
             }
 
@@ -225,42 +236,15 @@ public struct QuickEntrySheetView: View {
                 Text(store.tr("macos_quick_entry_shortcut_hint"))
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Divider()
 
-            HStack {
-                if !isMenuBarPopover {
-                    Button(store.tr("action_cancel")) {
-                        voiceController.stopRecording()
-                        dismiss()
-                    }
-                } else {
-                    Button(store.tr("macos_menubar_open_app")) {
-                        openWindow(id: "main")
-                        NSApplication.shared.activate(ignoringOtherApps: true)
-                    }
-                    .font(.system(size: 12))
-
-                    Button(store.tr("macos_menubar_quit")) {
-                        NSApplication.shared.terminate(nil)
-                    }
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-                }
-
-                Spacer()
-
-                Button(store.tr("action_save")) {
-                    saveQuickTask()
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(ThingsMacPalette.accentBlue)
-                .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSmartParsing)
-            }
+            footerActionRow
         }
         .padding(16)
-        .frame(width: isMenuBarPopover ? 386 : 460)
+        .frame(width: isMenuBarPopover ? 452 : 460)
         .onAppear {
             if !isMenuBarPopover {
                 title = store.quickEntryPrefillTitle
@@ -293,6 +277,95 @@ public struct QuickEntrySheetView: View {
         .onDisappear {
             voiceController.stopRecording()
         }
+    }
+
+    private var destinationPicker: some View {
+        Picker(store.tr("quick_share_destination_label"), selection: $selectedDestKey) {
+            Text(store.tr("view_inbox")).tag("inbox")
+            Text(store.tr("view_today")).tag("today")
+            Text(store.tr("view_this_evening")).tag("evening")
+            Text(store.tr("view_anytime")).tag("anytime")
+            Text(store.tr("view_someday")).tag("someday")
+            if !store.areas.isEmpty {
+                Divider()
+                ForEach(store.areas) { area in
+                    Text("▣ \(area.title)").tag("area:\(area.id)")
+                }
+            }
+            if !activeProjects.isEmpty {
+                Divider()
+                ForEach(activeProjects) { proj in
+                    Text("📁 \(proj.title)").tag("proj:\(proj.id)")
+                }
+            }
+        }
+        .labelsHidden()
+    }
+
+    @ViewBuilder
+    private var footerActionRow: some View {
+        if !isMenuBarPopover {
+            HStack(spacing: 8) {
+                Button(store.tr("action_cancel")) {
+                    voiceController.stopRecording()
+                    dismiss()
+                }
+                .fixedSize(horizontal: true, vertical: false)
+
+                Spacer(minLength: 8)
+
+                saveTaskButton
+            }
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    menuBarOpenAppButton
+                    menuBarQuitButton
+                    Spacer(minLength: 8)
+                    saveTaskButton
+                }
+
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
+                        menuBarOpenAppButton
+                        menuBarQuitButton
+                        Spacer(minLength: 0)
+                    }
+                    HStack {
+                        Spacer(minLength: 0)
+                        saveTaskButton
+                    }
+                }
+            }
+        }
+    }
+
+    private var menuBarOpenAppButton: some View {
+        Button(store.tr("macos_menubar_open_app")) {
+            openWindow(id: "main")
+            NSApplication.shared.activate(ignoringOtherApps: true)
+        }
+        .font(.system(size: 12))
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
+    private var menuBarQuitButton: some View {
+        Button(store.tr("macos_menubar_quit")) {
+            NSApplication.shared.terminate(nil)
+        }
+        .font(.system(size: 12))
+        .foregroundStyle(.secondary)
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
+    private var saveTaskButton: some View {
+        Button(store.tr("action_save")) {
+            saveQuickTask()
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(ThingsMacPalette.accentBlue)
+        .fixedSize(horizontal: true, vertical: false)
+        .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSmartParsing)
     }
 
     @ViewBuilder
@@ -415,7 +488,7 @@ public struct QuickEntrySheetView: View {
     }
 
     private func menuBarTaskRow(_ task: TaskItem) -> some View {
-        HStack(spacing: 8) {
+        HStack(alignment: .top, spacing: 8) {
             ThingsCheckboxButton(
                 status: task.status,
                 isMilestone: task.isMilestone,
@@ -425,29 +498,35 @@ public struct QuickEntrySheetView: View {
                 onCancelTask: { store.cancelTask(task) },
                 onToggleInProgress: { store.toggleTaskInProgress(task) }
             )
+            .padding(.top, 1)
             Text(task.title.isEmpty ? store.tr("macos_untitled_todo") : task.title)
                 .font(.system(size: 12.5, weight: .medium))
-                .lineLimit(1)
-            Spacer()
-            if task.status == .open && task.isInProgress {
-                Image(systemName: "circle.lefthalf.filled")
-                    .symbolRenderingMode(.hierarchical)
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(ThingsMacPalette.somedayAmber)
+                .lineLimit(nil)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 4)
+            HStack(spacing: 5) {
+                if task.status == .open && task.isInProgress {
+                    Image(systemName: "circle.lefthalf.filled")
+                        .symbolRenderingMode(.hierarchical)
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(ThingsMacPalette.somedayAmber)
+                }
+                if let firstTag = task.tags.first {
+                    Text(firstTag.title)
+                        .font(.system(size: 10, weight: .semibold))
+                        .lineLimit(1)
+                        .foregroundStyle(ThingsMacPalette.accentBlue)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1.5)
+                        .background(Capsule().fill(ThingsMacPalette.accentBlue.opacity(0.12)))
+                }
+                if !task.attachments.isEmpty {
+                    Image(systemName: "paperclip")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                }
             }
-            if let firstTag = task.tags.first {
-                Text(firstTag.title)
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(ThingsMacPalette.accentBlue)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 1.5)
-                    .background(Capsule().fill(ThingsMacPalette.accentBlue.opacity(0.12)))
-            }
-            if !task.attachments.isEmpty {
-                Image(systemName: "paperclip")
-                    .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
-            }
+            .fixedSize(horizontal: true, vertical: false)
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 5)

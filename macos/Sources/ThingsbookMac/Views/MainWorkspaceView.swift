@@ -254,6 +254,24 @@ public struct MainWorkspaceView: View {
                 .zIndex(40)
             }
 
+            // Unified Spotlight-Style Quick Find & Command Palette Overlay (Zero AppKit Sheet Morph Lag)
+            if store.isQuickFindPresented {
+                ZStack(alignment: .top) {
+                    Color.black.opacity(0.22)
+                        .ignoresSafeArea()
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            store.isQuickFindPresented = false
+                        }
+
+                    QuickFindOverlay(store: store)
+                        .padding(.top, 54)
+                        .transition(.opacity.combined(with: .scale(scale: 0.985, anchor: .top)))
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .zIndex(50)
+            }
+
             // Zen Focus Mode Full-Window Calm Overlay
             if store.isZenFocusPresented, let focus = store.focusTimer {
                 ZenFocusOverlayView(store: store, focus: focus)
@@ -279,6 +297,7 @@ public struct MainWorkspaceView: View {
             }
         )
         .preferredColorScheme(store.resolvedColorScheme)
+        .animation(.easeOut(duration: 0.12), value: store.isQuickFindPresented)
         .onAppear {
             store.openSettingsWindowHandler = { openSettings() }
             installTaskKeyboardMonitorIfNeeded()
@@ -311,9 +330,6 @@ public struct MainWorkspaceView: View {
         }
         .onChange(of: store.preferences.language) { _, newLang in
             NotificationReminderService.shared.configureCategories(lang: newLang)
-        }
-        .sheet(isPresented: $store.isQuickFindPresented) {
-            QuickFindOverlay(store: store)
         }
         .sheet(isPresented: $store.isQuickEntryPresented) {
             QuickEntrySheetView(store: store)

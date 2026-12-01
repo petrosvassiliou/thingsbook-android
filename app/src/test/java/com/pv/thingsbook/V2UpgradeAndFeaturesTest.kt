@@ -805,9 +805,9 @@ class V2UpgradeAndFeaturesTest {
 
     @Test
     fun `v2_0_0 BuildConfig and all 5 localized strings_xml files verify final non_beta version, project deletion prompt and topbar_tooltip keys`() {
-        assertEquals(131, BuildConfig.VERSION_CODE)
-        assertEquals("3.3.10", BuildConfig.VERSION_NAME)
-        assertFalse("3.3.10 GA must not contain -beta", BuildConfig.VERSION_NAME.contains("-beta"))
+        assertEquals(132, BuildConfig.VERSION_CODE)
+        assertEquals("3.3.11", BuildConfig.VERSION_NAME)
+        assertFalse("3.3.11 GA must not contain -beta", BuildConfig.VERSION_NAME.contains("-beta"))
 
         val resRoot = sequenceOf(
             File("src/main/res"),

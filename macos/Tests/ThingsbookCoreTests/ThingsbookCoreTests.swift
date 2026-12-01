@@ -409,12 +409,12 @@ final class ThingsbookCoreTests: XCTestCase {
     // MARK: - 7. v2.0.0-beta.11 AppUpdateService Beta Channel, Stable Isolation & Version Bump
 
     func testAppUpdateServiceSemanticVersioningAndBetaIsolationV181() {
-        XCTAssertEqual(AppUpdateService.currentVersion, "3.3.10")
-        XCTAssertEqual(AppUpdateService.displayVersion, "3.3.10")
-        XCTAssertEqual(AppUpdateService.currentBuildNumber, 131)
+        XCTAssertEqual(AppUpdateService.currentVersion, "3.3.11")
+        XCTAssertEqual(AppUpdateService.displayVersion, "3.3.11")
+        XCTAssertEqual(AppUpdateService.currentBuildNumber, 132)
         XCTAssertFalse(AppUpdateService.currentVersionIsPrerelease)
-        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.3.10", current: "3.3.9"))
-        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.3.10", current: "3.3.8"))
+        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.3.11", current: "3.3.10"))
+        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.3.11", current: "3.3.9"))
         XCTAssertFalse(AppUpdateService.resolveEffectiveIncludeBeta(requested: false))
         XCTAssertTrue(AppUpdateService.resolveEffectiveIncludeBeta(requested: true))
         XCTAssertFalse(AppUpdateService.isSemanticNewer(remote: "3.0.0-beta.19", current: "2.5.0", includeBeta: false))
@@ -7522,5 +7522,21 @@ final class ThingsbookCoreTests: XCTestCase {
         XCTAssertTrue(sidebarSource.contains(".clipped()"))
         XCTAssertTrue(inspectorSource.contains(".frame(width: width)"))
         XCTAssertTrue(rowSource.contains("rowHoverActionsOverlay"))
+
+        // v3.3.11: QuickFindOverlay uses pure SwiftUI filter pills with disabled animation transaction + Spotlight ZStack overlay (zero NSPopUpButton Menu drift)
+        let quickFindSource = try String(
+            contentsOf: macosRoot.appendingPathComponent("Sources/ThingsbookMac/Views/QuickFindOverlay.swift"),
+            encoding: .utf8
+        )
+        XCTAssertFalse(
+            quickFindSource.contains(".menuStyle(.borderlessButton)"),
+            "QuickFindOverlay must not use AppKit NSPopUpButton Menu inside the filter strip, which causes 2nd-row pills to drift on open"
+        )
+        XCTAssertTrue(quickFindSource.contains(".geometryGroup()"))
+        XCTAssertTrue(quickFindSource.contains("tx.animation = nil"))
+        XCTAssertFalse(
+            mainWorkspaceSource.contains(".sheet(isPresented: $store.isQuickFindPresented)"),
+            "MainWorkspaceView must present QuickFindOverlay as a fast Spotlight ZStack overlay rather than a sluggish AppKit sheet"
+        )
     }
 }

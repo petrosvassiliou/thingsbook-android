@@ -175,7 +175,6 @@ private struct PaletteCommandItem: Identifiable {
 
 public struct QuickFindOverlay: View {
     @ObservedObject var store: ThingsbookStore
-    @Environment(\.dismiss) private var dismiss
 
     @State private var query = ""
     @State private var filter = QuickFindFilter()
@@ -183,10 +182,17 @@ public struct QuickFindOverlay: View {
     @State private var matchedProjects: [Project] = []
     @State private var selectedEntryId: String? = nil
     @State private var keyMonitor: Any? = nil
+    @State private var isDateMenuOpen = false
+    @State private var isTagMenuOpen = false
+    @State private var isScopeMenuOpen = false
     @FocusState private var isSearchFocused: Bool
 
     public init(store: ThingsbookStore) {
         self.store = store
+    }
+
+    private func dismiss() {
+        store.isQuickFindPresented = false
     }
 
     private var trimmedQuery: String {
@@ -499,7 +505,7 @@ public struct QuickFindOverlay: View {
 
             Divider()
 
-            // Search Filters Strip
+            // Search Filters Strip (100% pure SwiftUI pills — zero AppKit NSPopUpButton Menu layout drift on open)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 7) {
                     filterTogglePill(
@@ -520,19 +526,8 @@ public struct QuickFindOverlay: View {
                         filter.inProgressOnly.toggle()
                     }
 
-                    Menu {
-                        ForEach(QuickFindDateFilter.allCases) { df in
-                            Button {
-                                filter.dateFilter = df
-                            } label: {
-                                HStack {
-                                    Text(store.tr(df.titleKey))
-                                    if filter.dateFilter == df {
-                                        Image(systemName: "checkmark")
-                                    }
-                                }
-                            }
-                        }
+                    Button {
+                        isDateMenuOpen.toggle()
                     } label: {
                         filterMenuLabel(
                             icon: "calendar",
@@ -540,9 +535,24 @@ public struct QuickFindOverlay: View {
                             isActive: filter.dateFilter != .all
                         )
                     }
-                    .menuStyle(.borderlessButton)
-                    .fixedSize()
+                    .buttonStyle(.plain)
+                    .fixedSize(horizontal: true, vertical: false)
                     .thingsTooltip("\(store.tr("action_when")): \(store.tr(filter.dateFilter.titleKey))")
+                    .popover(isPresented: $isDateMenuOpen, arrowEdge: .bottom) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            ForEach(QuickFindDateFilter.allCases) { df in
+                                quickFindPopoverOptionRow(
+                                    title: store.tr(df.titleKey),
+                                    isSelected: filter.dateFilter == df
+                                ) {
+                                    filter.dateFilter = df
+                                    isDateMenuOpen = false
+                                }
+                            }
+                        }
+                        .padding(6)
+                        .frame(minWidth: 168)
+                    }
 
                     filterTogglePill(
                         icon: "flag",
@@ -563,30 +573,8 @@ public struct QuickFindOverlay: View {
                     }
 
                     if !store.tags.isEmpty {
-                        Menu {
-                            Button {
-                                filter.tagId = nil
-                            } label: {
-                                HStack {
-                                    Text(store.tr("search_filter_all_tags"))
-                                    if filter.tagId == nil {
-                                        Image(systemName: "checkmark")
-                                    }
-                                }
-                            }
-                            Divider()
-                            ForEach(store.tags) { tag in
-                                Button {
-                                    filter.tagId = tag.id
-                                } label: {
-                                    HStack {
-                                        Text("#\(tag.title)")
-                                        if filter.tagId == tag.id {
-                                            Image(systemName: "checkmark")
-                                        }
-                                    }
-                                }
-                            }
+                        Button {
+                            isTagMenuOpen.toggle()
                         } label: {
                             filterMenuLabel(
                                 icon: "square.grid.2x2",
@@ -594,24 +582,39 @@ public struct QuickFindOverlay: View {
                                 isActive: filter.tagId != nil
                             )
                         }
-                        .menuStyle(.borderlessButton)
-                        .fixedSize()
+                        .buttonStyle(.plain)
+                        .fixedSize(horizontal: true, vertical: false)
                         .thingsTooltip("\(store.tr("action_tags")): \(selectedTagTitle)")
-                    }
-
-                    Menu {
-                        ForEach(QuickFindEntityScope.allCases) { sc in
-                            Button {
-                                filter.scope = sc
-                            } label: {
-                                HStack {
-                                    Text(store.tr(sc.titleKey))
-                                    if filter.scope == sc {
-                                        Image(systemName: "checkmark")
+                        .popover(isPresented: $isTagMenuOpen, arrowEdge: .bottom) {
+                            ScrollView {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    quickFindPopoverOptionRow(
+                                        title: store.tr("search_filter_all_tags"),
+                                        isSelected: filter.tagId == nil
+                                    ) {
+                                        filter.tagId = nil
+                                        isTagMenuOpen = false
+                                    }
+                                    Divider()
+                                        .padding(.vertical, 2)
+                                    ForEach(store.tags) { tag in
+                                        quickFindPopoverOptionRow(
+                                            title: "#\(tag.title)",
+                                            isSelected: filter.tagId == tag.id
+                                        ) {
+                                            filter.tagId = tag.id
+                                            isTagMenuOpen = false
+                                        }
                                     }
                                 }
+                                .padding(6)
                             }
+                            .frame(minWidth: 176, maxHeight: 260)
                         }
+                    }
+
+                    Button {
+                        isScopeMenuOpen.toggle()
                     } label: {
                         filterMenuLabel(
                             icon: "line.3.horizontal.decrease.circle",
@@ -619,9 +622,24 @@ public struct QuickFindOverlay: View {
                             isActive: filter.scope != .all
                         )
                     }
-                    .menuStyle(.borderlessButton)
-                    .fixedSize()
+                    .buttonStyle(.plain)
+                    .fixedSize(horizontal: true, vertical: false)
                     .thingsTooltip(store.tr(filter.scope.titleKey))
+                    .popover(isPresented: $isScopeMenuOpen, arrowEdge: .bottom) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            ForEach(QuickFindEntityScope.allCases) { sc in
+                                quickFindPopoverOptionRow(
+                                    title: store.tr(sc.titleKey),
+                                    isSelected: filter.scope == sc
+                                ) {
+                                    filter.scope = sc
+                                    isScopeMenuOpen = false
+                                }
+                            }
+                        }
+                        .padding(6)
+                        .frame(minWidth: 160)
+                    }
 
                     if filter.hasActiveFilters {
                         Button {
@@ -650,6 +668,13 @@ public struct QuickFindOverlay: View {
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
+                .transaction { tx in
+                    tx.animation = nil
+                }
+            }
+            .geometryGroup()
+            .transaction { tx in
+                tx.animation = nil
             }
             .onChange(of: filter) { _, _ in
                 runSearch()
@@ -706,7 +731,18 @@ public struct QuickFindOverlay: View {
             }
         }
         .frame(width: 650)
-        .background(ThingsMacPalette.cardSurface)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(ThingsMacPalette.cardSurface)
+                .shadow(color: Color.black.opacity(0.24), radius: 30, x: 0, y: 12)
+                .shadow(color: Color.black.opacity(0.08), radius: 5, x: 0, y: 2)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.11), lineWidth: 0.9)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .geometryGroup()
         .onAppear {
             isSearchFocused = true
             runSearch()
@@ -1097,6 +1133,36 @@ public struct QuickFindOverlay: View {
         )
     }
 
+    private func quickFindPopoverOptionRow(
+        title: String,
+        isSelected: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Text(title)
+                    .font(.system(size: 12.5, weight: isSelected ? .semibold : .regular))
+                    .foregroundStyle(isSelected ? ThingsMacPalette.accentBlue : .primary)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                if isSelected {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 10.5, weight: .bold))
+                        .foregroundStyle(ThingsMacPalette.accentBlue)
+                }
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 5.5)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(isSelected ? ThingsMacPalette.accentBlue.opacity(0.12) : Color.clear)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
     private func shortDateString(_ epochMs: Int64) -> String {
         let date = Date(timeIntervalSince1970: Double(epochMs) / 1000.0)
         let formatter = DateFormatter()
@@ -1181,9 +1247,27 @@ public struct QuickFindOverlay: View {
     private func installArrowKeyMonitor() {
         guard keyMonitor == nil else { return }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            if isDateMenuOpen || isTagMenuOpen || isScopeMenuOpen {
+                return event
+            }
+            if let keyWin = NSApp.keyWindow, NSStringFromClass(type(of: keyWin)).contains("Popover") {
+                return event
+            }
+
+            let exactMods = event.modifierFlags.intersection([.command, .option, .control, .shift])
+            if exactMods == [.command],
+               let chars = event.charactersIgnoringModifiers?.lowercased(),
+               chars == "k" {
+                dismiss()
+                return nil
+            }
+
             let mods = event.modifierFlags.intersection([.command, .option, .control])
             guard mods.isEmpty else { return event }
-            if event.keyCode == 125 { // Down arrow
+            if event.keyCode == 53 { // Escape
+                dismiss()
+                return nil
+            } else if event.keyCode == 125 { // Down arrow
                 moveSelection(delta: 1)
                 return nil
             } else if event.keyCode == 126 { // Up arrow

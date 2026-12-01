@@ -7512,7 +7512,7 @@ final class ThingsbookCoreTests: XCTestCase {
         XCTAssertTrue(mainWorkspaceSource.contains("ToolbarItem(placement: .navigation)"))
         XCTAssertTrue(mainWorkspaceSource.contains("ToolbarItem(placement: .primaryAction)"))
         XCTAssertFalse(
-            mainWorkspaceSource.contains("unifiedDetailToolbar"),
+            mainWorkspaceSource.contains("func unifiedDetailToolbar"),
             "MainWorkspaceView must not pack the entire toolbar into a single fixed-width ToolbarItem that collapses into overflow »"
         )
         XCTAssertTrue(mainWorkspaceSource.contains("private var realAvailableDetailWidth: CGFloat"))

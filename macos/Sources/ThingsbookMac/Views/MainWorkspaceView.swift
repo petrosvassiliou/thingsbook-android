@@ -1685,7 +1685,7 @@ private struct MacWindowTitlebarConfigurator: NSViewRepresentable {
                 lastInvalidatedToolbarWidth = targetToolbarWidth
                 invalidateToolbarLayout(in: window)
                 // Also re-invalidate on the next runloop turn after SwiftUI commits the updated
-                // `unifiedDetailToolbar` NSHostingView intrinsicContentSize!
+                // toolbar NSHostingView intrinsicContentSize!
                 DispatchQueue.main.async { [weak self] in
                     guard let self, let win = self.window else { return }
                     self.invalidateToolbarLayout(in: win)

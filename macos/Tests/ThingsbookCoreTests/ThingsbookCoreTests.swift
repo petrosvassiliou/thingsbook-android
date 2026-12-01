@@ -409,12 +409,12 @@ final class ThingsbookCoreTests: XCTestCase {
     // MARK: - 7. v2.0.0-beta.11 AppUpdateService Beta Channel, Stable Isolation & Version Bump
 
     func testAppUpdateServiceSemanticVersioningAndBetaIsolationV181() {
-        XCTAssertEqual(AppUpdateService.currentVersion, "3.3.11")
-        XCTAssertEqual(AppUpdateService.displayVersion, "3.3.11")
-        XCTAssertEqual(AppUpdateService.currentBuildNumber, 132)
+        XCTAssertEqual(AppUpdateService.currentVersion, "3.4.0")
+        XCTAssertEqual(AppUpdateService.displayVersion, "3.4.0")
+        XCTAssertEqual(AppUpdateService.currentBuildNumber, 133)
         XCTAssertFalse(AppUpdateService.currentVersionIsPrerelease)
-        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.3.11", current: "3.3.10"))
-        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.3.11", current: "3.3.9"))
+        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.4.0", current: "3.3.11"))
+        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.4.0", current: "3.3.10"))
         XCTAssertFalse(AppUpdateService.resolveEffectiveIncludeBeta(requested: false))
         XCTAssertTrue(AppUpdateService.resolveEffectiveIncludeBeta(requested: true))
         XCTAssertFalse(AppUpdateService.isSemanticNewer(remote: "3.0.0-beta.19", current: "2.5.0", includeBeta: false))
@@ -7538,5 +7538,77 @@ final class ThingsbookCoreTests: XCTestCase {
             mainWorkspaceSource.contains(".sheet(isPresented: $store.isQuickFindPresented)"),
             "MainWorkspaceView must present QuickFindOverlay as a fast Spotlight ZStack overlay rather than a sluggish AppKit sheet"
         )
+    }
+
+    func testV340MacNativeGroup2ErgonomicsContracts() throws {
+        let macosRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+
+        let themeSource = try String(
+            contentsOf: macosRoot.appendingPathComponent("Sources/ThingsbookMac/Theme/ThingsMacTheme.swift"),
+            encoding: .utf8
+        )
+        let storeSource = try String(
+            contentsOf: macosRoot.appendingPathComponent("Sources/ThingsbookMac/State/ThingsbookStore.swift"),
+            encoding: .utf8
+        )
+        let mainWorkspaceSource = try String(
+            contentsOf: macosRoot.appendingPathComponent("Sources/ThingsbookMac/Views/MainWorkspaceView.swift"),
+            encoding: .utf8
+        )
+        let modalSource = try String(
+            contentsOf: macosRoot.appendingPathComponent("Sources/ThingsbookMac/Views/TaskBentoModalView.swift"),
+            encoding: .utf8
+        )
+        let rowSource = try String(
+            contentsOf: macosRoot.appendingPathComponent("Sources/ThingsbookMac/Views/TaskRowCardView.swift"),
+            encoding: .utf8
+        )
+        let sidebarSource = try String(
+            contentsOf: macosRoot.appendingPathComponent("Sources/ThingsbookMac/Views/SidebarView.swift"),
+            encoding: .utf8
+        )
+        let smartCanvasSource = try String(
+            contentsOf: macosRoot.appendingPathComponent("Sources/ThingsbookMac/Views/SmartViewCanvas.swift"),
+            encoding: .utf8
+        )
+        let inspectorSource = try String(
+            contentsOf: macosRoot.appendingPathComponent("Sources/ThingsbookMac/Views/WorkspaceInspectorPanelView.swift"),
+            encoding: .utf8
+        )
+
+        // 1. Item 5: Drag-resizable Inspector handle (persisted 296...480pt, double-click reset, no .inspector() toolbar split bug)
+        XCTAssertTrue(themeSource.contains("public struct MacInspectorResizeHandle: View"))
+        XCTAssertTrue(themeSource.contains("addCursorRect(bounds, cursor: .resizeLeftRight)"))
+        XCTAssertTrue(storeSource.contains("inspectorWidthDefaultsKey"))
+        XCTAssertTrue(storeSource.contains("public func setInspectorCustomWidth(_ width: Double)"))
+        XCTAssertTrue(storeSource.contains("public func resetInspectorWidth()"))
+        XCTAssertTrue(mainWorkspaceSource.contains("MacInspectorResizeHandle("))
+        XCTAssertFalse(
+            mainWorkspaceSource.contains(".inspector(isPresented:"),
+            "MainWorkspaceView must not use SwiftUI .inspector(isPresented:) which splits macOS 26 Tahoe unified toolbar"
+        )
+
+        // 2. Item 6: Calm inline task card expansion in list views + floating modal fallback
+        XCTAssertTrue(storeSource.contains("public enum ExpandedTaskPresentationMode"))
+        XCTAssertTrue(storeSource.contains("public var usesInlineTaskExpansionForExpandedTask: Bool"))
+        XCTAssertTrue(storeSource.contains("public func openTaskModal(_ taskId: String, preferFloatingModal: Bool = false)"))
+        XCTAssertTrue(modalSource.contains("public var isInlineCard: Bool = false"))
+        XCTAssertTrue(modalSource.contains("private var inlineAdaptiveBodyContent: some View"))
+        XCTAssertTrue(rowSource.contains("private var isInlineExpanded: Bool"))
+        XCTAssertTrue(rowSource.contains("TaskBentoModalView(\n                    store: store,\n                    task: latestTask,\n                    isInlineCard: true\n                )"))
+        XCTAssertTrue(mainWorkspaceSource.contains("!store.usesInlineTaskExpansionForExpandedTask"))
+        XCTAssertTrue(inspectorSource.contains("store.openTaskModal(task.id, preferFloatingModal: true)"))
+
+        // 3. Item 7: Two-finger trackpad row swipe actions + spring-loaded Area & Heading drop targets
+        XCTAssertTrue(themeSource.contains("public struct MacTrackpadRowSwipeCatcher: NSViewRepresentable"))
+        XCTAssertTrue(themeSource.contains("event.hasPreciseScrollingDeltas"))
+        XCTAssertTrue(themeSource.contains("onSpringLoad: (() -> Void)? = nil"))
+        XCTAssertTrue(rowSource.contains("MacTrackpadRowSwipeCatcher("))
+        XCTAssertTrue(rowSource.contains("performTrackpadSwipeRightAction()"))
+        XCTAssertTrue(sidebarSource.contains("onSpringLoad: isCollapsed ?"))
+        XCTAssertTrue(smartCanvasSource.contains("onSpringLoad: isCollapsed ?"))
     }
 }

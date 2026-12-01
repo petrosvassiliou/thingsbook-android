@@ -705,22 +705,28 @@ public struct GlassSurfaceModifier: ViewModifier {
 public struct ThingsDropTargetModifier: ViewModifier {
     public let cornerRadius: CGFloat
     public let isCapsule: Bool
+    public let onSpringLoad: (() -> Void)?
     public let onDropPayloads: ([String]) -> Bool
 
     @State private var isDropTargeted = false
+    @State private var isSpringPulsing = false
+    @State private var springLoadTask: Task<Void, Never>? = nil
 
     public init(
         cornerRadius: CGFloat = 12,
         isCapsule: Bool = false,
+        onSpringLoad: (() -> Void)? = nil,
         onDropPayloads: @escaping ([String]) -> Bool
     ) {
         self.cornerRadius = cornerRadius
         self.isCapsule = isCapsule
+        self.onSpringLoad = onSpringLoad
         self.onDropPayloads = onDropPayloads
     }
 
     public func body(content: Content) -> some View {
         content
+            .scaleEffect(isSpringPulsing ? 1.022 : 1.0)
             .overlay {
                 if isDropTargeted {
                     if isCapsule {
@@ -744,10 +750,40 @@ public struct ThingsDropTargetModifier: ViewModifier {
             }
             .animation(.easeOut(duration: 0.12), value: isDropTargeted)
             .dropDestination(for: String.self) { payloads, _ in
-                onDropPayloads(payloads)
+                cancelSpringLoad()
+                return onDropPayloads(payloads)
             } isTargeted: { targeted in
                 isDropTargeted = targeted
+                if targeted, let onSpringLoad {
+                    springLoadTask?.cancel()
+                    springLoadTask = Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 500_000_000)
+                        guard !Task.isCancelled, isDropTargeted else { return }
+                        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .default)
+                        withAnimation(.easeOut(duration: 0.12)) {
+                            isSpringPulsing = true
+                        }
+                        onSpringLoad()
+                        try? await Task.sleep(nanoseconds: 140_000_000)
+                        withAnimation(.easeOut(duration: 0.14)) {
+                            isSpringPulsing = false
+                        }
+                    }
+                } else {
+                    cancelSpringLoad()
+                }
             }
+            .onDisappear {
+                cancelSpringLoad()
+            }
+    }
+
+    private func cancelSpringLoad() {
+        springLoadTask?.cancel()
+        springLoadTask = nil
+        if isSpringPulsing {
+            isSpringPulsing = false
+        }
     }
 }
 
@@ -759,9 +795,17 @@ public extension View {
     func thingsDropTarget(
         cornerRadius: CGFloat = 12,
         isCapsule: Bool = false,
+        onSpringLoad: (() -> Void)? = nil,
         onDropPayloads: @escaping ([String]) -> Bool
     ) -> some View {
-        modifier(ThingsDropTargetModifier(cornerRadius: cornerRadius, isCapsule: isCapsule, onDropPayloads: onDropPayloads))
+        modifier(
+            ThingsDropTargetModifier(
+                cornerRadius: cornerRadius,
+                isCapsule: isCapsule,
+                onSpringLoad: onSpringLoad,
+                onDropPayloads: onDropPayloads
+            )
+        )
     }
 
     /// Preserves VoiceOver accessibility hint without rendering a visual tooltip outside the top bar.
@@ -1783,6 +1827,387 @@ public struct ThingsMilestoneBadgeContent: View {
         }
     }
 }
+
+// MARK: - Group 2: Live Drag-Resizable Inspector Handle & Trackpad Row Swipe Responder
+
+public struct MacInspectorResizeHandle: View {
+    public let currentWidth: CGFloat
+    public let onResizeWidth: (CGFloat) -> Void
+    public let onResetWidth: () -> Void
+
+    @State private var isHovered = false
+    @State private var isDragging = false
+
+    public init(
+        currentWidth: CGFloat,
+        onResizeWidth: @escaping (CGFloat) -> Void,
+        onResetWidth: @escaping () -> Void
+    ) {
+        self.currentWidth = currentWidth
+        self.onResizeWidth = onResizeWidth
+        self.onResetWidth = onResetWidth
+    }
+
+    public var body: some View {
+        ZStack {
+            Rectangle()
+                .fill(
+                    isDragging
+                        ? ThingsMacPalette.accentBlue.opacity(0.85)
+                        : (isHovered
+                            ? ThingsMacPalette.accentBlue.opacity(0.50)
+                            : Color(nsColor: .separatorColor).opacity(0.65))
+                )
+                .frame(width: (isDragging || isHovered) ? 1.5 : 1.0)
+
+            MacInspectorResizeRepresentable(
+                currentWidth: currentWidth,
+                onHoverChanged: { hovering in
+                    withAnimation(.easeOut(duration: 0.12)) {
+                        isHovered = hovering
+                    }
+                },
+                onDragStateChanged: { dragging in
+                    isDragging = dragging
+                },
+                onResizeWidth: onResizeWidth,
+                onResetWidth: onResetWidth
+            )
+            .frame(width: 7)
+        }
+        .frame(width: 7)
+        .frame(maxHeight: .infinity)
+        .padding(.horizontal, -3)
+        .zIndex(5)
+    }
+}
+
+private struct MacInspectorResizeRepresentable: NSViewRepresentable {
+    let currentWidth: CGFloat
+    let onHoverChanged: (Bool) -> Void
+    let onDragStateChanged: (Bool) -> Void
+    let onResizeWidth: (CGFloat) -> Void
+    let onResetWidth: () -> Void
+
+    func makeNSView(context: Context) -> MacInspectorResizeNSView {
+        let view = MacInspectorResizeNSView()
+        view.latestWidth = currentWidth
+        view.onHoverChanged = onHoverChanged
+        view.onDragStateChanged = onDragStateChanged
+        view.onResizeWidth = onResizeWidth
+        view.onResetWidth = onResetWidth
+        return view
+    }
+
+    func updateNSView(_ nsView: MacInspectorResizeNSView, context: Context) {
+        nsView.latestWidth = currentWidth
+        nsView.onHoverChanged = onHoverChanged
+        nsView.onDragStateChanged = onDragStateChanged
+        nsView.onResizeWidth = onResizeWidth
+        nsView.onResetWidth = onResetWidth
+    }
+}
+
+private final class MacInspectorResizeNSView: NSView {
+    var latestWidth: CGFloat = 344
+    var onHoverChanged: ((Bool) -> Void)?
+    var onDragStateChanged: ((Bool) -> Void)?
+    var onResizeWidth: ((CGFloat) -> Void)?
+    var onResetWidth: (() -> Void)?
+
+    private var trackingArea: NSTrackingArea?
+    private var dragStartScreenX: CGFloat = 0
+    private var dragStartWidth: CGFloat = 344
+    private var isDraggingDivider = false
+
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        addCursorRect(bounds, cursor: .resizeLeftRight)
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingArea {
+            removeTrackingArea(trackingArea)
+        }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingArea = area
+        window?.invalidateCursorRects(for: self)
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        onHoverChanged?(true)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        if !isDraggingDivider {
+            onHoverChanged?(false)
+        }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        if event.clickCount == 2 {
+            isDraggingDivider = false
+            onDragStateChanged?(false)
+            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .default)
+            onResetWidth?()
+            return
+        }
+        dragStartScreenX = NSEvent.mouseLocation.x
+        dragStartWidth = latestWidth
+        isDraggingDivider = true
+        onDragStateChanged?(true)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard isDraggingDivider else { return }
+        let deltaX = NSEvent.mouseLocation.x - dragStartScreenX
+        onResizeWidth?(dragStartWidth - deltaX)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard isDraggingDivider else { return }
+        isDraggingDivider = false
+        onDragStateChanged?(false)
+        let mouseInView = convert(event.locationInWindow, from: nil)
+        if !bounds.contains(mouseInView) {
+            onHoverChanged?(false)
+        }
+    }
+}
+
+public struct MacTrackpadRowSwipeCatcher: NSViewRepresentable {
+    public let isEnabled: Bool
+    public let swipeThreshold: CGFloat
+    public let onOffsetChanged: (CGFloat) -> Void
+    public let onSwipeRightTriggered: () -> Void
+    public let onSwipeLeftTriggered: () -> Void
+
+    public init(
+        isEnabled: Bool,
+        swipeThreshold: CGFloat = 58,
+        onOffsetChanged: @escaping (CGFloat) -> Void,
+        onSwipeRightTriggered: @escaping () -> Void,
+        onSwipeLeftTriggered: @escaping () -> Void
+    ) {
+        self.isEnabled = isEnabled
+        self.swipeThreshold = swipeThreshold
+        self.onOffsetChanged = onOffsetChanged
+        self.onSwipeRightTriggered = onSwipeRightTriggered
+        self.onSwipeLeftTriggered = onSwipeLeftTriggered
+    }
+
+    public func makeNSView(context: Context) -> MacTrackpadRowSwipeNSView {
+        let view = MacTrackpadRowSwipeNSView()
+        view.swipeThreshold = swipeThreshold
+        view.onOffsetChanged = onOffsetChanged
+        view.onSwipeRightTriggered = onSwipeRightTriggered
+        view.onSwipeLeftTriggered = onSwipeLeftTriggered
+        view.setMonitoringEnabled(isEnabled)
+        return view
+    }
+
+    public func updateNSView(_ nsView: MacTrackpadRowSwipeNSView, context: Context) {
+        nsView.swipeThreshold = swipeThreshold
+        nsView.onOffsetChanged = onOffsetChanged
+        nsView.onSwipeRightTriggered = onSwipeRightTriggered
+        nsView.onSwipeLeftTriggered = onSwipeLeftTriggered
+        nsView.setMonitoringEnabled(isEnabled)
+    }
+
+    public static func dismantleNSView(_ nsView: MacTrackpadRowSwipeNSView, coordinator: ()) {
+        nsView.setMonitoringEnabled(false)
+    }
+}
+
+public final class MacTrackpadRowSwipeNSView: NSView {
+    private enum GestureAxis {
+        case undecided
+        case vertical
+        case horizontal
+    }
+
+    var swipeThreshold: CGFloat = 58
+    var onOffsetChanged: ((CGFloat) -> Void)?
+    var onSwipeRightTriggered: (() -> Void)?
+    var onSwipeLeftTriggered: (() -> Void)?
+
+    private var scrollMonitor: Any?
+    private var gestureAxis: GestureAxis = .undecided
+    private var rawAccumulatedX: CGFloat = 0
+    private var absAccumulatedX: CGFloat = 0
+    private var absAccumulatedY: CGFloat = 0
+    private var currentVisualOffset: CGFloat = 0
+    private var didCrossThreshold = false
+    private var absorbMomentum = false
+
+    override public func hitTest(_ point: NSPoint) -> NSView? {
+        nil
+    }
+
+    deinit {
+        if let monitor = scrollMonitor {
+            NSEvent.removeMonitor(monitor)
+        }
+    }
+
+    func setMonitoringEnabled(_ enabled: Bool) {
+        if enabled {
+            guard scrollMonitor == nil else { return }
+            scrollMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+                let shouldConsume = MainActor.assumeIsolated {
+                    guard let self else { return false }
+                    return self.shouldConsumeScrollWheel(event)
+                }
+                return shouldConsume ? nil : event
+            }
+        } else {
+            if let monitor = scrollMonitor {
+                NSEvent.removeMonitor(monitor)
+                scrollMonitor = nil
+            }
+            if currentVisualOffset != 0 {
+                resetGestureState(notifyZero: true)
+            } else {
+                resetGestureState(notifyZero: false)
+            }
+        }
+    }
+
+    @MainActor
+    private func shouldConsumeScrollWheel(_ event: NSEvent) -> Bool {
+        guard event.hasPreciseScrollingDeltas,
+              NSEvent.pressedMouseButtons == 0,
+              let win = window,
+              event.window === win else {
+            return false
+        }
+
+        if event.momentumPhase != [] {
+            if absorbMomentum {
+                if event.momentumPhase.contains(.ended) || event.momentumPhase.contains(.cancelled) {
+                    absorbMomentum = false
+                }
+                return true
+            }
+            return false
+        }
+
+        if event.phase == .began {
+            absorbMomentum = false
+            let rowRectInWindow = convert(bounds, to: nil).insetBy(dx: -2, dy: -2)
+            guard rowRectInWindow.contains(event.locationInWindow) else {
+                gestureAxis = .vertical
+                return false
+            }
+            gestureAxis = .undecided
+            rawAccumulatedX = 0
+            absAccumulatedX = 0
+            absAccumulatedY = 0
+            currentVisualOffset = 0
+            didCrossThreshold = false
+        }
+
+        if gestureAxis == .vertical {
+            if event.phase.contains(.ended) || event.phase.contains(.cancelled) {
+                gestureAxis = .undecided
+            }
+            return false
+        }
+
+        let fingerDeltaX = event.isDirectionInvertedFromDevice ? event.scrollingDeltaX : -event.scrollingDeltaX
+        let deltaY = event.scrollingDeltaY
+
+        if gestureAxis == .undecided {
+            let rowRectInWindow = convert(bounds, to: nil).insetBy(dx: -2, dy: -2)
+            guard rowRectInWindow.contains(event.locationInWindow) else {
+                gestureAxis = .vertical
+                return false
+            }
+            absAccumulatedX += abs(fingerDeltaX)
+            absAccumulatedY += abs(deltaY)
+
+            if absAccumulatedY > 4 && absAccumulatedY >= absAccumulatedX {
+                gestureAxis = .vertical
+                return false
+            }
+            if absAccumulatedX > 6 && absAccumulatedX > absAccumulatedY * 1.45 {
+                gestureAxis = .horizontal
+            } else {
+                if event.phase.contains(.ended) || event.phase.contains(.cancelled) {
+                    gestureAxis = .undecided
+                }
+                return false
+            }
+        }
+
+        if event.phase.contains(.cancelled) {
+            absorbMomentum = true
+            resetGestureState(notifyZero: true)
+            return true
+        }
+
+        if event.phase.contains(.ended) {
+            let finalOffset = currentVisualOffset
+            absorbMomentum = true
+            resetGestureState(notifyZero: true)
+            if finalOffset >= swipeThreshold {
+                onSwipeRightTriggered?()
+            } else if finalOffset <= -swipeThreshold {
+                onSwipeLeftTriggered?()
+            }
+            return true
+        }
+
+        rawAccumulatedX += fingerDeltaX
+        let visual = Self.rubberBandOffset(rawAccumulatedX)
+        currentVisualOffset = visual
+        onOffsetChanged?(visual)
+
+        if abs(visual) >= swipeThreshold && !didCrossThreshold {
+            didCrossThreshold = true
+            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .default)
+        } else if abs(visual) < (swipeThreshold - 6) && didCrossThreshold {
+            didCrossThreshold = false
+            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .default)
+        }
+
+        return true
+    }
+
+    private static func rubberBandOffset(_ raw: CGFloat) -> CGFloat {
+        let scaled = raw * 0.85
+        let knee: CGFloat = 64
+        let maxOffset: CGFloat = 94
+        let mag = abs(scaled)
+        if mag <= knee {
+            return scaled
+        }
+        let excess = mag - knee
+        let damped = knee + (maxOffset - knee) * (1.0 - exp(-excess / 52.0))
+        return scaled >= 0 ? damped : -damped
+    }
+
+    @MainActor
+    private func resetGestureState(notifyZero: Bool) {
+        gestureAxis = .undecided
+        rawAccumulatedX = 0
+        absAccumulatedX = 0
+        absAccumulatedY = 0
+        currentVisualOffset = 0
+        didCrossThreshold = false
+        if notifyZero {
+            onOffsetChanged?(0)
+        }
+    }
+}
+
 
 
 

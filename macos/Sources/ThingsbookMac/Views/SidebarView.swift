@@ -617,7 +617,14 @@ public struct SidebarView: View {
                     hoveredAreaId = hovering ? area.id : (hoveredAreaId == area.id ? nil : hoveredAreaId)
                 }
             }
-            .thingsDropTarget(isCapsule: true) { payloads in
+            .thingsDropTarget(
+                isCapsule: true,
+                onSpringLoad: isCollapsed ? {
+                    withAnimation(.easeOut(duration: 0.16)) {
+                        _ = collapsedAreaIds.remove(area.id)
+                    }
+                } : nil
+            ) { payloads in
                 store.dropTasks(payloads, onto: dest)
             }
             .contextMenu {

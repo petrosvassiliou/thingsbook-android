@@ -11,6 +11,7 @@ public struct TaskBentoModalView: View {
     @ObservedObject var store: ThingsbookStore
     public let task: TaskItem
     public var availableHeight: CGFloat? = nil
+    public var isInlineCard: Bool = false
 
     @StateObject private var voiceController = MacVoiceDictationController()
     @State private var draftTitle: String = ""
@@ -39,6 +40,7 @@ public struct TaskBentoModalView: View {
     @State private var isHoveringAttachBar = false
     @State private var isHoveringDelete = false
     @State private var isHoveringDone = false
+    @State private var isHoveringExpandModal = false
     @State private var isHoveringClose = false
     @State private var didCommitAndDismiss = false
     @State private var measuredBodyHeight: CGFloat = 0
@@ -48,10 +50,16 @@ public struct TaskBentoModalView: View {
     @FocusState private var isTitleFocused: Bool
     @FocusState private var isNotesFocused: Bool
 
-    public init(store: ThingsbookStore, task: TaskItem, availableHeight: CGFloat? = nil) {
+    public init(
+        store: ThingsbookStore,
+        task: TaskItem,
+        availableHeight: CGFloat? = nil,
+        isInlineCard: Bool = false
+    ) {
         self.store = store
         self.task = task
         self.availableHeight = availableHeight
+        self.isInlineCard = isInlineCard
     }
 
     private var resolvedMaxModalHeight: CGFloat {
@@ -82,17 +90,35 @@ public struct TaskBentoModalView: View {
     }
 
     private var modalBodyContent: some View {
-        AlignedBentoTwoColumnLayout(spacing: 14, rightWidth: 274) {
+        AlignedBentoTwoColumnLayout(spacing: 14, rightWidth: isInlineCard ? 264 : 274) {
             leftPrimaryContentColumn
             rightPropertiesColumn
         }
-        .padding(.horizontal, 18)
+        .padding(.horizontal, isInlineCard ? 16 : 18)
         .padding(.top, 12)
         .padding(.bottom, 13)
         .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 
+    private var inlineAdaptiveBodyContent: some View {
+        ViewThatFits(in: .horizontal) {
+            modalBodyContent
+                .frame(minWidth: 560)
+
+            VStack(alignment: .leading, spacing: 12) {
+                leftPrimaryContentColumn
+                rightPropertiesColumn
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 12)
+            .padding(.bottom, 13)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+        }
+    }
+
     public var body: some View {
+        let cardCornerRadius: CGFloat = isInlineCard ? 14 : 20
+
         VStack(spacing: 0) {
             modalHeaderBar
                 .fixedSize(horizontal: false, vertical: true)
@@ -104,7 +130,7 @@ public struct TaskBentoModalView: View {
                     showDetectedLabel: true,
                     onApply: applyDraftSmartSyntax
                 )
-                .padding(.horizontal, 18)
+                .padding(.horizontal, isInlineCard ? 16 : 18)
                 .padding(.bottom, 10)
                 .fixedSize(horizontal: false, vertical: true)
             }
@@ -112,20 +138,25 @@ public struct TaskBentoModalView: View {
             Divider()
                 .opacity(0.65)
 
-            ScrollView(.vertical, showsIndicators: needsVerticalScroll) {
-                modalBodyContent
+            if isInlineCard {
+                inlineAdaptiveBodyContent
                     .fixedSize(horizontal: false, vertical: true)
-                    .background(
-                        GeometryReader { geo in
-                            Color.clear.preference(
-                                key: ModalBodyHeightPreferenceKey.self,
-                                value: ceil(geo.size.height)
-                            )
-                        }
-                    )
+            } else {
+                ScrollView(.vertical, showsIndicators: needsVerticalScroll) {
+                    modalBodyContent
+                        .fixedSize(horizontal: false, vertical: true)
+                        .background(
+                            GeometryReader { geo in
+                                Color.clear.preference(
+                                    key: ModalBodyHeightPreferenceKey.self,
+                                    value: ceil(geo.size.height)
+                                )
+                            }
+                        )
+                }
+                .scrollDisabled(!needsVerticalScroll)
+                .frame(height: effectiveBodyHeight)
             }
-            .scrollDisabled(!needsVerticalScroll)
-            .frame(height: effectiveBodyHeight)
 
             Divider()
                 .opacity(0.65)
@@ -133,10 +164,11 @@ public struct TaskBentoModalView: View {
             modalFooterBar
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .frame(width: 724)
+        .frame(width: isInlineCard ? nil : 724)
+        .frame(maxWidth: isInlineCard ? .infinity : 724)
         .fixedSize(horizontal: false, vertical: true)
         .onPreferenceChange(ModalBodyHeightPreferenceKey.self) { newHeight in
-            guard newHeight > 0, abs(newHeight - measuredBodyHeight) > 0.5 else { return }
+            guard !isInlineCard, newHeight > 0, abs(newHeight - measuredBodyHeight) > 0.5 else { return }
             var tx = Transaction()
             tx.disablesAnimations = true
             withTransaction(tx) {
@@ -144,21 +176,31 @@ public struct TaskBentoModalView: View {
             }
         }
         .background(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
+            RoundedRectangle(cornerRadius: cardCornerRadius, style: .continuous)
                 .fill(ThingsMacPalette.cardSurface)
-                .shadow(color: Color.black.opacity(0.24), radius: 34, x: 0, y: 14)
-                .shadow(color: Color.black.opacity(0.08), radius: 6, x: 0, y: 2)
+                .shadow(
+                    color: Color.black.opacity(isInlineCard ? 0.11 : 0.24),
+                    radius: isInlineCard ? 14 : 34,
+                    x: 0,
+                    y: isInlineCard ? 4 : 14
+                )
+                .shadow(
+                    color: Color.black.opacity(isInlineCard ? 0.04 : 0.08),
+                    radius: isInlineCard ? 3 : 6,
+                    x: 0,
+                    y: isInlineCard ? 1 : 2
+                )
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
+            RoundedRectangle(cornerRadius: cardCornerRadius, style: .continuous)
                 .strokeBorder(
                     isFileDropTargeted
                         ? ThingsMacPalette.accentBlue
-                        : Color.primary.opacity(0.10),
-                    lineWidth: isFileDropTargeted ? 1.8 : 0.9
+                        : (isInlineCard ? ThingsMacPalette.accentBlue.opacity(0.28) : Color.primary.opacity(0.10)),
+                    lineWidth: isFileDropTargeted ? 1.8 : (isInlineCard ? 1.05 : 0.9)
                 )
         )
-        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: cardCornerRadius, style: .continuous))
         .onDrop(of: [UTType.fileURL], isTargeted: $isFileDropTargeted) { providers in
             commitDraftEditsIfNeeded()
             return store.handleFileDropProviders(providers, taskId: latestTask.id)
@@ -400,6 +442,39 @@ public struct TaskBentoModalView: View {
                 }
             }
             .thingsTooltip(store.tr(voiceController.isRecording ? "macos_voice_stop" : "voice_capture_btn"))
+
+            if isInlineCard {
+                Button {
+                    draftSaveTask?.cancel()
+                    voiceController.stopRecording()
+                    commitDraftEditsIfNeeded(commitPendingChecklist: true)
+                    store.openTaskModal(current.id, preferFloatingModal: true)
+                } label: {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(isHoveringExpandModal ? ThingsMacPalette.accentBlue : .secondary)
+                        .frame(width: 26, height: 26)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+                                .fill(isHoveringExpandModal ? ThingsMacPalette.accentBlue.opacity(0.10) : ThingsMacPalette.subtleContainer)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+                                .strokeBorder(
+                                    isHoveringExpandModal ? ThingsMacPalette.accentBlue.opacity(0.32) : Color.primary.opacity(0.08),
+                                    lineWidth: 0.75
+                                )
+                        )
+                        .contentShape(RoundedRectangle(cornerRadius: 6.5, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .onHover { hovering in
+                    withAnimation(.easeOut(duration: 0.12)) {
+                        isHoveringExpandModal = hovering
+                    }
+                }
+                .thingsTooltip(store.tr("v30_open_details_action"))
+            }
 
             // Close Button
             Button {
@@ -1270,9 +1345,8 @@ public struct TaskBentoModalView: View {
                     commitDraftEditsIfNeeded(commitPendingChecklist: true)
                     let fresh = latestTask
                     if let copy = try? store.database.duplicateTask(fresh.id, copySuffix: store.tr("v25_copy_suffix")) {
-                        store.selectedTaskIds = [copy.id]
-                        store.lastSelectedTaskId = copy.id
-                        store.expandedTaskId = copy.id
+                        store.reloadSnapshot()
+                        store.openTaskModal(copy.id, preferFloatingModal: !isInlineCard)
                     }
                 }
 

@@ -39,6 +39,11 @@ public enum TemplatesSheetTab: Int, CaseIterable, Identifiable, Sendable {
     public var id: Int { rawValue }
 }
 
+public enum ExpandedTaskPresentationMode: String, Sendable {
+    case inlineCard
+    case floatingModal
+}
+
 @MainActor
 public final class ThingsbookStore: ObservableObject {
     public let database: ThingsSQLiteDatabase
@@ -90,9 +95,44 @@ public final class ThingsbookStore: ObservableObject {
         }
     }
     public static let inspectorVisibleDefaultsKey = "thingsbook.macos.inspectorVisible"
+    public static let inspectorWidthDefaultsKey = "thingsbook.macos.inspectorWidth"
+    public static let defaultInspectorWidth: Double = 344.0
+    public static let minInspectorWidth: Double = 296.0
+    public static let maxInspectorWidth: Double = 480.0
+
     @Published public var isInspectorVisible: Bool = (UserDefaults.standard.object(forKey: "thingsbook.macos.inspectorVisible") as? Bool) ?? true {
         didSet {
             UserDefaults.standard.set(isInspectorVisible, forKey: Self.inspectorVisibleDefaultsKey)
+        }
+    }
+
+    @Published public var inspectorCustomWidth: Double = {
+        let saved = (UserDefaults.standard.object(forKey: "thingsbook.macos.inspectorWidth") as? Double) ?? 344.0
+        return min(480.0, max(296.0, saved))
+    }() {
+        didSet {
+            let clamped = min(Self.maxInspectorWidth, max(Self.minInspectorWidth, inspectorCustomWidth))
+            if abs(clamped - inspectorCustomWidth) > 0.01 {
+                inspectorCustomWidth = clamped
+                return
+            }
+            UserDefaults.standard.set(clamped, forKey: Self.inspectorWidthDefaultsKey)
+        }
+    }
+
+    public func setInspectorCustomWidth(_ width: Double) {
+        let clamped = min(Self.maxInspectorWidth, max(Self.minInspectorWidth, round(width)))
+        guard abs(clamped - inspectorCustomWidth) >= 0.5 else { return }
+        var tx = Transaction()
+        tx.disablesAnimations = true
+        withTransaction(tx) {
+            inspectorCustomWidth = clamped
+        }
+    }
+
+    public func resetInspectorWidth() {
+        withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
+            inspectorCustomWidth = Self.defaultInspectorWidth
         }
     }
 
@@ -136,6 +176,33 @@ public final class ThingsbookStore: ObservableObject {
     @Published public var selectedTaskIds: Set<String> = []
     @Published public var lastSelectedTaskId: String? = nil
     @Published public var expandedTaskId: String? = nil
+    @Published public var expandedTaskPresentation: ExpandedTaskPresentationMode = .inlineCard
+
+    public var isCurrentDestinationInlineListCapable: Bool {
+        guard !isTimelineFullScreen else { return false }
+        switch selectedDestination {
+        case .smartView(let sv):
+            switch sv {
+            case .inbox, .upcoming, .anytime, .someday, .logbook:
+                return true
+            case .today:
+                return todayViewMode == .list
+            case .trash:
+                return false
+            }
+        case .project(let projId):
+            return ProjectViewMode.normalized(project(byId: projId)?.viewMode) == .list
+        case .area(let areaId):
+            return areaViewMode(for: areaId) == .list
+        case .perspective:
+            return true
+        }
+    }
+
+    public var usesInlineTaskExpansionForExpandedTask: Bool {
+        guard expandedTaskId != nil else { return false }
+        return expandedTaskPresentation == .inlineCard && isCurrentDestinationInlineListCapable
+    }
     @Published public var collapsedHeadingIds: Set<String> = []
     @Published public var magicPlusActiveDrop: MacMagicPlusResolvedDrop? = nil
     @Published public var newlyCreatedHeadingId: String? = nil
@@ -359,6 +426,13 @@ public final class ThingsbookStore: ObservableObject {
             preferences: preferences,
             todayTaskCount: snap.todayDaytimeTasks.count + snap.thisEveningTasks.count
         )
+
+        if let expId = expandedTaskId,
+           expandedTaskPresentation == .inlineCard,
+           isCurrentDestinationInlineListCapable,
+           !currentVisibleTaskIdsInOrder().contains(expId) {
+            expandedTaskId = nil
+        }
     }
 
     public func applyViewSortToLoadedTasks() {
@@ -809,6 +883,13 @@ public final class ThingsbookStore: ObservableObject {
             return
         }
 
+        if let expId = expandedTaskId, expId != taskId, usesInlineTaskExpansionForExpandedTask {
+            flushModalDraftsIfNeeded()
+            withAnimation(.spring(response: 0.24, dampingFraction: 0.88)) {
+                expandedTaskId = nil
+            }
+        }
+
         if selectedTaskIds != [taskId] {
             selectedTaskIds = [taskId]
         }
@@ -817,11 +898,18 @@ public final class ThingsbookStore: ObservableObject {
         }
     }
 
-    public func openTaskModal(_ taskId: String) {
+    public func openTaskModal(_ taskId: String, preferFloatingModal: Bool = false) {
         guard !isTimelineFullScreen, task(byId: taskId) != nil else { return }
+        if let expId = expandedTaskId, expId != taskId {
+            flushModalDraftsIfNeeded()
+        }
+        let canExpandInline = !preferFloatingModal
+            && isCurrentDestinationInlineListCapable
+            && currentVisibleTaskIdsInOrder().contains(taskId)
         withAnimation(.spring(response: 0.26, dampingFraction: 0.86)) {
             selectedTaskIds = [taskId]
             lastSelectedTaskId = taskId
+            expandedTaskPresentation = canExpandInline ? .inlineCard : .floatingModal
             expandedTaskId = taskId
         }
     }
@@ -1204,9 +1292,13 @@ public final class ThingsbookStore: ObservableObject {
                     durationMinutes: perspectiveMaxDuration
                 )
             }
+            reloadSnapshot()
+            let canExpandInline = isCurrentDestinationInlineListCapable
+                && currentVisibleTaskIdsInOrder().contains(created.id)
             withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
                 selectedTaskIds = [created.id]
                 lastSelectedTaskId = created.id
+                expandedTaskPresentation = canExpandInline ? .inlineCard : .floatingModal
                 expandedTaskId = created.id
             }
         }
@@ -2516,10 +2608,11 @@ public final class ThingsbookStore: ObservableObject {
         guard !orderedIds.isEmpty else { return }
         let copySuffix = tr("v25_copy_suffix")
         if let copies = try? database.duplicateTasks(orderedIds, copySuffix: copySuffix), !copies.isEmpty {
+            reloadSnapshot()
             selectedTaskIds = Set(copies.map(\.id))
             lastSelectedTaskId = copies.last?.id
             if copies.count == 1 {
-                expandedTaskId = copies[0].id
+                openTaskModal(copies[0].id)
             } else {
                 expandedTaskId = nil
             }
@@ -2530,10 +2623,10 @@ public final class ThingsbookStore: ObservableObject {
         flushModalDraftsIfNeeded()
         let copySuffix = tr("v25_copy_suffix")
         if let expId = expandedTaskId {
+            let preferFloating = expandedTaskPresentation == .floatingModal
             if let copy = try? database.duplicateTask(expId, copySuffix: copySuffix) {
-                selectedTaskIds = [copy.id]
-                lastSelectedTaskId = copy.id
-                expandedTaskId = copy.id
+                reloadSnapshot()
+                openTaskModal(copy.id, preferFloatingModal: preferFloating)
             }
             return
         }
@@ -3828,7 +3921,7 @@ public extension View {
     @MainActor
     @ViewBuilder
     func thingsTaskDraggable(store: ThingsbookStore, task: TaskItem) -> some View {
-        if store.isTimelineFullScreen {
+        if store.isTimelineFullScreen || (store.expandedTaskId == task.id && store.usesInlineTaskExpansionForExpandedTask) {
             self
         } else {
             let isMulti = store.selectedTaskIds.contains(task.id) && store.selectedTaskIds.count > 1

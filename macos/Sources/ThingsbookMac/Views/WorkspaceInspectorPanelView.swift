@@ -304,7 +304,7 @@ public struct WorkspaceInspectorPanelView: View {
                 draftSaveTask?.cancel()
                 voiceDictation.stopRecording()
                 commitDraftEditsIfNeeded(commitPendingChecklist: true)
-                store.openTaskModal(task.id)
+                store.openTaskModal(task.id, preferFloatingModal: true)
             }
 
             InspectorHeaderIconButton(

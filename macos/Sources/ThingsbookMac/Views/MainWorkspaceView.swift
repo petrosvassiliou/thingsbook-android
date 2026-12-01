@@ -114,8 +114,18 @@ public struct MainWorkspaceView: View {
         realAvailableDetailWidth >= 740 && !store.isTimelineFullScreen && !isWideProjectWorkspace
     }
 
+    private var maxAllowedInspectorWidth: CGFloat {
+        min(
+            CGFloat(ThingsbookStore.maxInspectorWidth),
+            max(CGFloat(ThingsbookStore.minInspectorWidth), floor(realAvailableDetailWidth - 432))
+        )
+    }
+
     private var inspectorPanelWidth: CGFloat {
-        realAvailableDetailWidth < 860 ? 308 : 344
+        min(
+            max(CGFloat(ThingsbookStore.minInspectorWidth), CGFloat(store.inspectorCustomWidth)),
+            maxAllowedInspectorWidth
+        )
     }
 
     public var body: some View {
@@ -171,7 +181,19 @@ public struct MainWorkspaceView: View {
                         .coordinateSpace(name: MacMagicPlusCoordinateSpace.name)
 
                         if isInspectorOpen {
-                            Divider()
+                            MacInspectorResizeHandle(
+                                currentWidth: inspectorPanelWidth,
+                                onResizeWidth: { proposedWidth in
+                                    let clampedToViewport = min(
+                                        maxAllowedInspectorWidth,
+                                        max(CGFloat(ThingsbookStore.minInspectorWidth), proposedWidth)
+                                    )
+                                    store.setInspectorCustomWidth(Double(clampedToViewport))
+                                },
+                                onResetWidth: {
+                                    store.resetInspectorWidth()
+                                }
+                            )
                             WorkspaceInspectorPanelView(store: store, width: inspectorPanelWidth)
                                 .transition(.move(edge: .trailing).combined(with: .opacity))
                         }
@@ -228,8 +250,9 @@ public struct MainWorkspaceView: View {
                 }
             }
 
-            // Unified Soft Bento Task Modal Overlay (List | Board | Roadmap | Timeline | Logbook)
+            // Unified Soft Bento Task Modal Overlay (Board | Roadmap | Timeline | Explicit Modal Pop-out)
             if let expandedId = store.expandedTaskId,
+               !store.usesInlineTaskExpansionForExpandedTask,
                let modalTask = store.task(byId: expandedId) {
                 GeometryReader { modalGeo in
                     ZStack {

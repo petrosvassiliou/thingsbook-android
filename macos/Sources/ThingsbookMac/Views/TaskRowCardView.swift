@@ -23,6 +23,7 @@ public struct TaskRowCardView: View {
     @State private var isHoveringQuickEditIcon = false
     @State private var isHoveringQuickWhenIcon = false
     @State private var isHoveringOpenIcon = false
+    @State private var trackpadSwipeOffset: CGFloat = 0
 
     private var isSelected: Bool {
         store.selectedTaskIds.contains(task.id)
@@ -32,6 +33,21 @@ public struct TaskRowCardView: View {
         store.taskIncludingTrash(byId: task.id) ?? task
     }
 
+    private var isInlineExpanded: Bool {
+        store.expandedTaskId == task.id && store.usesInlineTaskExpansionForExpandedTask
+    }
+
+    private var isTrackpadSwipeEnabled: Bool {
+        !isInlineExpanded
+            && !isInlineQuickEditing
+            && isHoveringRow
+            && store.expandedTaskId == nil
+            && store.activeSheet == nil
+            && !isRowWhenPopoverOpen
+            && !isRowDeadlinePopoverOpen
+            && !isRowMovePopoverOpen
+    }
+
     public init(store: ThingsbookStore, task: TaskItem, showContextSubtitle: Bool = true) {
         self.store = store
         self.task = task
@@ -39,15 +55,148 @@ public struct TaskRowCardView: View {
     }
 
     public var body: some View {
-        collapsedRow
-            .contextMenu {
-                taskContextMenu
+        Group {
+            if isInlineExpanded {
+                TaskBentoModalView(
+                    store: store,
+                    task: latestTask,
+                    isInlineCard: true
+                )
+                .padding(.vertical, 6)
+                .transition(.opacity.combined(with: .scale(scale: 0.985)))
+            } else {
+                swipingCollapsedRow
+                    .contextMenu {
+                        taskContextMenu
+                    }
             }
-            .onChange(of: isInlineTitleFocused) { wasFocused, nowFocused in
-                if wasFocused && !nowFocused && isInlineQuickEditing {
-                    commitInlineQuickEdit()
+        }
+        .onChange(of: isInlineTitleFocused) { wasFocused, nowFocused in
+            if wasFocused && !nowFocused && isInlineQuickEditing {
+                commitInlineQuickEdit()
+            }
+        }
+    }
+
+    private var swipingCollapsedRow: some View {
+        ZStack {
+            if abs(trackpadSwipeOffset) > 0.5 {
+                trackpadSwipeRevealBackdrop
+            }
+
+            collapsedRow
+                .offset(x: trackpadSwipeOffset)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(
+            MacTrackpadRowSwipeCatcher(
+                isEnabled: isTrackpadSwipeEnabled,
+                swipeThreshold: 58,
+                onOffsetChanged: { nextOffset in
+                    if nextOffset == 0 {
+                        withAnimation(.spring(response: 0.25, dampingFraction: 0.82)) {
+                            trackpadSwipeOffset = 0
+                        }
+                    } else {
+                        var tx = Transaction()
+                        tx.disablesAnimations = true
+                        withTransaction(tx) {
+                            trackpadSwipeOffset = nextOffset
+                        }
+                    }
+                },
+                onSwipeRightTriggered: {
+                    performTrackpadSwipeRightAction()
+                },
+                onSwipeLeftTriggered: {
+                    store.toggleTaskCompletion(latestTask)
                 }
+            )
+        )
+    }
+
+    @ViewBuilder
+    private var trackpadSwipeRevealBackdrop: some View {
+        let isRightSwipe = trackpadSwipeOffset > 0
+        let isArmed = abs(trackpadSwipeOffset) >= 58
+        let current = latestTask
+        let isTodayInProgressSwipe = store.selectedDestination == .smartView(.today) && current.status == .open
+
+        let spec: (icon: String, label: String, tint: Color) = {
+            if isRightSwipe {
+                if isTodayInProgressSwipe {
+                    return (
+                        "circle.lefthalf.filled",
+                        current.isInProgress ? store.tr("v33_clear_in_progress") : store.tr("v33_in_progress_badge"),
+                        ThingsMacPalette.somedayAmber
+                    )
+                }
+                return (
+                    "sun.max.fill",
+                    store.tr("view_today"),
+                    ThingsMacPalette.todayYellow
+                )
+            } else {
+                if current.status == .open {
+                    return (
+                        "checkmark.circle.fill",
+                        store.tr("action_complete"),
+                        ThingsMacPalette.areaGreen
+                    )
+                }
+                return (
+                    "arrow.uturn.backward.circle.fill",
+                    store.tr("action_reopen_todo"),
+                    ThingsMacPalette.accentBlue
+                )
             }
+        }()
+
+        HStack(spacing: 0) {
+            if !isRightSwipe {
+                Spacer(minLength: 0)
+            }
+
+            HStack(spacing: 5) {
+                Image(systemName: spec.icon)
+                    .symbolRenderingMode(.hierarchical)
+                    .font(.system(size: 12, weight: .bold))
+                Text(spec.label)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(isArmed ? Color.white : spec.tint)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(
+                Capsule(style: .continuous)
+                    .fill(isArmed ? spec.tint : spec.tint.opacity(0.16))
+            )
+            .scaleEffect(isArmed ? 1.03 : 0.96)
+            .padding(.horizontal, 10)
+
+            if isRightSwipe {
+                Spacer(minLength: 0)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(spec.tint.opacity(isArmed ? 0.14 : 0.07))
+        )
+        .allowsHitTesting(false)
+    }
+
+    private func performTrackpadSwipeRightAction() {
+        let current = latestTask
+        if store.selectedDestination == .smartView(.today) && current.status == .open {
+            store.toggleTaskInProgress(current)
+        } else {
+            if current.status != .open {
+                store.toggleTaskCompletion(current)
+            }
+            store.scheduleTasks([current.id], to: .today)
+        }
     }
 
     // MARK: - Always-Collapsed Calm Things-for-Mac Row (Zero Title Truncation)
@@ -159,7 +308,7 @@ public struct TaskRowCardView: View {
 
     @ViewBuilder
     private var rowHoverActionsOverlay: some View {
-        let showHoverActions = !isInlineQuickEditing && (isHoveringRow || isRowWhenPopoverOpen)
+        let showHoverActions = !isInlineQuickEditing && abs(trackpadSwipeOffset) < 2 && (isHoveringRow || isRowWhenPopoverOpen)
         HStack(spacing: 3) {
             rowHoverActionButton(
                 systemImage: "pencil",

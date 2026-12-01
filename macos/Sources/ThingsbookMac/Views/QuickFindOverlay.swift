@@ -1370,8 +1370,10 @@ public struct QuickFindOverlay: View {
             store.selectedDestination = .smartView(.inbox)
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-            store.selectedTaskIds = [task.id]
-            store.expandedTaskId = task.id
+            if let hid = task.headingId {
+                store.collapsedHeadingIds.remove(hid)
+            }
+            store.openTaskModal(task.id)
         }
     }
 }

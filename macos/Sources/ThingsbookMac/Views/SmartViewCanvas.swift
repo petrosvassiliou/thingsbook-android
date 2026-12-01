@@ -104,7 +104,15 @@ public struct SmartViewCanvas: View {
                 .frame(maxWidth: (isWideProjectWorkspace || isAnyTimelineFullScreen || isInspectorOpen) ? .infinity : 1360, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .background(ThingsMacPalette.canvasBackground)
+            .background(
+                ThingsMacPalette.canvasBackground
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        if store.usesInlineTaskExpansionForExpandedTask {
+                            NotificationCenter.default.post(name: .thingsbookDismissTaskModal, object: nil)
+                        }
+                    }
+            )
             .onPreferenceChange(MacMagicPlusSlotsPreferenceKey.self) { slots in
                 store.registeredMagicPlusSlots = slots
             }
@@ -1566,7 +1574,14 @@ public struct SmartViewCanvas: View {
                 )
         )
         .padding(.top, 4)
-        .thingsDropTarget(cornerRadius: 14) { payloads in
+        .thingsDropTarget(
+            cornerRadius: 14,
+            onSpringLoad: isCollapsed ? {
+                withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                    _ = store.collapsedHeadingIds.remove(heading.id)
+                }
+            } : nil
+        ) { payloads in
             store.dropTasksIntoProjectSection(
                 payloads,
                 projectId: project.id,

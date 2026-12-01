@@ -166,6 +166,18 @@ public final class ThingsbookStore: ObservableObject {
     @Published public var templatesInitialTab: TemplatesSheetTab = .gallery
     @Published public var isSettingsPresented = false
     @Published public var settingsTab: SettingsSectionTab = .general
+    public var openSettingsWindowHandler: (() -> Void)? = nil
+
+    public func openSettingsWindow(tab: SettingsSectionTab = .general) {
+        settingsTab = tab
+        isSettingsPresented = false
+        NSApp.activate(ignoringOtherApps: true)
+        if let handler = openSettingsWindowHandler {
+            handler()
+        } else {
+            NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+        }
+    }
 
     @Published public var isNewProjectSheetPresented = false
     @Published public var newProjectDefaultAreaId: String? = nil

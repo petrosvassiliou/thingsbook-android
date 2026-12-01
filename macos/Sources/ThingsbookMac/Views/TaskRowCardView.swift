@@ -176,43 +176,47 @@ public struct TaskRowCardView: View {
                     Button {
                         store.toggleTaskInProgress(latestTask)
                     } label: {
-                        Text("◐ \(store.tr("v33_in_progress_badge"))")
-                            .font(.system(size: 11, weight: .semibold))
-                            .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
-                            .foregroundStyle(ThingsMacPalette.somedayAmber)
-                            .padding(.horizontal, 7.5)
-                            .padding(.vertical, 2.5)
-                            .background(
-                                Capsule(style: .continuous)
-                                    .fill(ThingsMacPalette.somedayAmber.opacity(0.14))
-                            )
-                            .overlay(
-                                Capsule(style: .continuous)
-                                    .strokeBorder(ThingsMacPalette.somedayAmber.opacity(0.30), lineWidth: 0.75)
-                            )
-                            .contentShape(Capsule())
+                        ThingsInProgressBadgeContent(
+                            text: store.tr("v33_in_progress_badge"),
+                            fontSize: 11,
+                            iconSize: 10
+                        )
+                        .fixedSize(horizontal: true, vertical: false)
+                        .foregroundStyle(ThingsMacPalette.somedayAmber)
+                        .padding(.horizontal, 7.5)
+                        .padding(.vertical, 2.5)
+                        .background(
+                            Capsule(style: .continuous)
+                                .fill(ThingsMacPalette.somedayAmber.opacity(0.14))
+                        )
+                        .overlay(
+                            Capsule(style: .continuous)
+                                .strokeBorder(ThingsMacPalette.somedayAmber.opacity(0.30), lineWidth: 0.75)
+                        )
+                        .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
                     .thingsTooltip(store.tr("v33_clear_in_progress"))
                 }
                 if task.isMilestone {
-                    Text("◆ \(store.tr("v30_milestone_label"))")
-                        .font(.system(size: 11, weight: .semibold))
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .foregroundStyle(ThingsMacPalette.milestoneViolet)
-                        .padding(.horizontal, 7.5)
-                        .padding(.vertical, 2.5)
-                        .background(
-                            Capsule(style: .continuous)
-                                .fill(ThingsMacPalette.milestoneViolet.opacity(0.13))
-                        )
-                        .overlay(
-                            Capsule(style: .continuous)
-                                .strokeBorder(ThingsMacPalette.milestoneViolet.opacity(0.28), lineWidth: 0.75)
-                        )
-                        .thingsTooltip(store.tr("v30_milestone_label"))
+                    ThingsMilestoneBadgeContent(
+                        text: store.tr("v30_milestone_label"),
+                        fontSize: 11,
+                        iconSize: 9
+                    )
+                    .fixedSize(horizontal: true, vertical: false)
+                    .foregroundStyle(ThingsMacPalette.milestoneViolet)
+                    .padding(.horizontal, 7.5)
+                    .padding(.vertical, 2.5)
+                    .background(
+                        Capsule(style: .continuous)
+                            .fill(ThingsMacPalette.milestoneViolet.opacity(0.13))
+                    )
+                    .overlay(
+                        Capsule(style: .continuous)
+                            .strokeBorder(ThingsMacPalette.milestoneViolet.opacity(0.28), lineWidth: 0.75)
+                    )
+                    .thingsTooltip(store.tr("v30_milestone_label"))
                 }
                 if let blockedBadge = store.blockedByBadgeText(for: task) {
                     Button {

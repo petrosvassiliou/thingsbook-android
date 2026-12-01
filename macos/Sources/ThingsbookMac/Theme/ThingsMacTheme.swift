@@ -59,6 +59,22 @@ public enum ThingsMacPalette {
             : NSColor(srgbRed: 0.957, green: 0.965, blue: 0.980, alpha: 1.0)
     })
 
+    /// Subtle tint layered above NSVisualEffectView(.sidebar) so Bento cards retain crisp separation
+    public static let sidebarTintOverlay = Color(nsColor: NSColor(name: nil) { appearance in
+        let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        return isDark
+            ? NSColor(srgbRed: 0.055, green: 0.063, blue: 0.075, alpha: 0.22)
+            : NSColor(srgbRed: 0.965, green: 0.973, blue: 0.988, alpha: 0.34)
+    })
+
+    /// Subtle tint layered above NSVisualEffectView for the right-hand Inspector column
+    public static let inspectorTintOverlay = Color(nsColor: NSColor(name: nil) { appearance in
+        let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        return isDark
+            ? NSColor(srgbRed: 0.082, green: 0.094, blue: 0.110, alpha: 0.56)
+            : NSColor(srgbRed: 0.960, green: 0.968, blue: 0.982, alpha: 0.62)
+    })
+
     /// Cohesive monochrome slate icon tint when inactive; illuminates in Sky Light Blue when active.
     public static func color(for view: SmartView, isSelected: Bool = false) -> Color {
         isSelected ? accentBlue : Color.secondary
@@ -1665,5 +1681,108 @@ public struct CustomDurationPopoverView: View {
         }
     }
 }
+
+// MARK: - Native macOS Vibrancy & Crisp SF Symbol Badges
+
+public struct MacVisualEffectBackground: NSViewRepresentable {
+    public let material: NSVisualEffectView.Material
+    public let blendingMode: NSVisualEffectView.BlendingMode
+    public let isEmphasized: Bool
+
+    public init(
+        material: NSVisualEffectView.Material = .sidebar,
+        blendingMode: NSVisualEffectView.BlendingMode = .behindWindow,
+        isEmphasized: Bool = false
+    ) {
+        self.material = material
+        self.blendingMode = blendingMode
+        self.isEmphasized = isEmphasized
+    }
+
+    public func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.material = material
+        view.blendingMode = blendingMode
+        view.state = .followsWindowActiveState
+        view.isEmphasized = isEmphasized
+        return view
+    }
+
+    public func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
+        if nsView.material != material {
+            nsView.material = material
+        }
+        if nsView.blendingMode != blendingMode {
+            nsView.blendingMode = blendingMode
+        }
+        if nsView.isEmphasized != isEmphasized {
+            nsView.isEmphasized = isEmphasized
+        }
+    }
+}
+
+public struct ThingsInProgressBadgeContent: View {
+    public let text: String
+    public var fontSize: CGFloat = 11
+    public var iconSize: CGFloat = 10
+    public var weight: Font.Weight = .semibold
+    public var design: Font.Design = .default
+
+    public init(
+        text: String,
+        fontSize: CGFloat = 11,
+        iconSize: CGFloat = 10,
+        weight: Font.Weight = .semibold,
+        design: Font.Design = .default
+    ) {
+        self.text = text
+        self.fontSize = fontSize
+        self.iconSize = iconSize
+        self.weight = weight
+        self.design = design
+    }
+
+    public var body: some View {
+        HStack(spacing: 3.5) {
+            Image(systemName: "circle.lefthalf.filled")
+                .symbolRenderingMode(.hierarchical)
+                .font(.system(size: iconSize, weight: .semibold))
+            Text(text)
+                .font(.system(size: fontSize, weight: weight, design: design))
+                .lineLimit(1)
+        }
+    }
+}
+
+public struct ThingsMilestoneBadgeContent: View {
+    public let text: String
+    public var fontSize: CGFloat = 11
+    public var iconSize: CGFloat = 9
+    public var weight: Font.Weight = .semibold
+
+    public init(
+        text: String,
+        fontSize: CGFloat = 11,
+        iconSize: CGFloat = 9,
+        weight: Font.Weight = .semibold
+    ) {
+        self.text = text
+        self.fontSize = fontSize
+        self.iconSize = iconSize
+        self.weight = weight
+    }
+
+    public var body: some View {
+        HStack(spacing: 3.5) {
+            Image(systemName: "diamond.fill")
+                .symbolRenderingMode(.hierarchical)
+                .font(.system(size: iconSize, weight: .bold))
+            Text(text)
+                .font(.system(size: fontSize, weight: weight))
+                .lineLimit(1)
+        }
+    }
+}
+
 
 

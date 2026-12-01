@@ -4,6 +4,7 @@ import ThingsbookCore
 
 public struct ThingsCommandMenus: Commands {
     @ObservedObject var store: ThingsbookStore
+    @Environment(\.openSettings) private var openSettings
 
     public init(store: ThingsbookStore) {
         self.store = store
@@ -72,7 +73,9 @@ public struct ThingsCommandMenus: Commands {
             Button(store.tr("settings_updates_search_btn") + "…") {
                 guard !isCommandBlocked else { return }
                 store.settingsTab = .about
-                store.isSettingsPresented = true
+                store.isSettingsPresented = false
+                NSApp.activate(ignoringOtherApps: true)
+                openSettings()
                 Task {
                     _ = await store.performManualUpdateCheck()
                 }

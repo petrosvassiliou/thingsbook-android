@@ -785,25 +785,29 @@ private struct KanbanTaskCardView: View {
                         Button {
                             store.toggleTaskInProgress(latestTask)
                         } label: {
-                            Text("◐ \(store.tr("v33_in_progress_badge"))")
-                                .font(.system(size: 10.5, weight: .bold))
-                                .lineLimit(1)
-                                .foregroundStyle(ThingsMacPalette.somedayAmber)
-                                .padding(.horizontal, 6.5)
-                                .padding(.vertical, 2)
-                                .background(Capsule().fill(ThingsMacPalette.somedayAmber.opacity(0.14)))
-                                .contentShape(Capsule())
+                            ThingsInProgressBadgeContent(
+                                text: store.tr("v33_in_progress_badge"),
+                                fontSize: 10.5,
+                                iconSize: 9.5,
+                                weight: .bold
+                            )
+                            .foregroundStyle(ThingsMacPalette.somedayAmber)
+                            .padding(.horizontal, 6.5)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(ThingsMacPalette.somedayAmber.opacity(0.14)))
+                            .contentShape(Capsule())
                         }
                         .buttonStyle(.plain)
                         .thingsTooltip(store.tr("v33_clear_in_progress"))
                     }
 
                     if task.isMilestone {
-                        HStack(spacing: 3) {
-                            Text("◆ \(store.tr("v30_milestone_label"))")
-                                .font(.system(size: 10.5, weight: .bold))
-                                .lineLimit(1)
-                        }
+                        ThingsMilestoneBadgeContent(
+                            text: store.tr("v30_milestone_label"),
+                            fontSize: 10.5,
+                            iconSize: 8.5,
+                            weight: .bold
+                        )
                         .foregroundStyle(ThingsMacPalette.milestoneViolet)
                         .padding(.horizontal, 6.5)
                         .padding(.vertical, 2)
@@ -2327,11 +2331,14 @@ public struct ProjectRoadmapWorkspaceView: View {
 
                 // Sleek floating Milestone Callout Pill immediately to the right of the Diamond
                 HStack(spacing: 5) {
-                    Text("◆ \(displayTitle)")
-                        .font(.system(size: 11.5, weight: .bold))
-                        .foregroundStyle(isCompleted ? .secondary : milestoneTint)
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
+                    ThingsMilestoneBadgeContent(
+                        text: displayTitle,
+                        fontSize: 11.5,
+                        iconSize: 9,
+                        weight: .bold
+                    )
+                    .foregroundStyle(isCompleted ? .secondary : milestoneTint)
+                    .fixedSize(horizontal: true, vertical: false)
 
                     if !isFullScreen && isSelected {
                         HStack(spacing: 2.5) {
@@ -2642,23 +2649,31 @@ public struct ProjectRoadmapWorkspaceView: View {
                 .lineLimit(1)
 
             if task.status == .open && task.isInProgress {
-                Text("◐ \(store.tr("v33_in_progress_badge"))")
-                    .font(.system(size: 10.5, weight: .bold))
-                    .foregroundStyle(ThingsMacPalette.somedayAmber)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2)
-                    .background(Capsule().fill(ThingsMacPalette.somedayAmber.opacity(0.14)))
-                    .fixedSize(horizontal: true, vertical: false)
+                ThingsInProgressBadgeContent(
+                    text: store.tr("v33_in_progress_badge"),
+                    fontSize: 10.5,
+                    iconSize: 9.5,
+                    weight: .bold
+                )
+                .foregroundStyle(ThingsMacPalette.somedayAmber)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2)
+                .background(Capsule().fill(ThingsMacPalette.somedayAmber.opacity(0.14)))
+                .fixedSize(horizontal: true, vertical: false)
             }
 
             if task.isMilestone {
-                Text("◆ \(store.tr("v30_milestone_label"))")
-                    .font(.system(size: 10.5, weight: .bold))
-                    .foregroundStyle(ThingsMacPalette.milestoneViolet)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2)
-                    .background(Capsule().fill(ThingsMacPalette.milestoneViolet.opacity(0.14)))
-                    .fixedSize(horizontal: true, vertical: false)
+                ThingsMilestoneBadgeContent(
+                    text: store.tr("v30_milestone_label"),
+                    fontSize: 10.5,
+                    iconSize: 8.5,
+                    weight: .bold
+                )
+                .foregroundStyle(ThingsMacPalette.milestoneViolet)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2)
+                .background(Capsule().fill(ThingsMacPalette.milestoneViolet.opacity(0.14)))
+                .fixedSize(horizontal: true, vertical: false)
             }
 
             if let hid = task.headingId,
@@ -3651,13 +3666,20 @@ struct RoadmapExportSnapshotView: View {
                         case .task(let bar):
                             let isMs = bar.isMilestone || bar.task.isMilestone
                             let titleStr = bar.task.title.isEmpty ? store.tr("macos_untitled_todo") : bar.task.title
-                            Text(isMs ? "◆ \(titleStr)" : titleStr)
-                                .font(.system(size: 11.5, weight: isMs ? .bold : .medium))
-                                .foregroundStyle(isMs ? Color(red: 0.49, green: 0.23, blue: 0.93) : .black.opacity(0.85))
-                                .lineLimit(1)
-                                .padding(.leading, 22)
-                                .padding(.trailing, 8)
-                                .frame(width: labelColumnWidth, height: rHeight, alignment: .leading)
+                            HStack(spacing: 4) {
+                                if isMs {
+                                    Image(systemName: "diamond.fill")
+                                        .symbolRenderingMode(.hierarchical)
+                                        .font(.system(size: 8.5, weight: .bold))
+                                }
+                                Text(titleStr)
+                                    .font(.system(size: 11.5, weight: isMs ? .bold : .medium))
+                                    .lineLimit(1)
+                            }
+                            .foregroundStyle(isMs ? Color(red: 0.49, green: 0.23, blue: 0.93) : .black.opacity(0.85))
+                            .padding(.leading, 22)
+                            .padding(.trailing, 8)
+                            .frame(width: labelColumnWidth, height: rHeight, alignment: .leading)
                         }
                     }
                 }
@@ -3833,13 +3855,16 @@ struct RoadmapExportSnapshotView: View {
                                                     .rotationEffect(.degrees(45))
                                                     .frame(width: 20, height: 24)
 
-                                                Text("◆ \(titleStr)")
-                                                    .font(.system(size: 11, weight: .bold))
-                                                    .foregroundStyle(royalViolet)
-                                                    .lineLimit(1)
-                                                    .fixedSize(horizontal: true, vertical: false)
-                                                    .padding(.horizontal, 7)
-                                                    .padding(.vertical, 3)
+                                                ThingsMilestoneBadgeContent(
+                                                    text: titleStr,
+                                                    fontSize: 11,
+                                                    iconSize: 8.5,
+                                                    weight: .bold
+                                                )
+                                                .foregroundStyle(royalViolet)
+                                                .fixedSize(horizontal: true, vertical: false)
+                                                .padding(.horizontal, 7)
+                                                .padding(.vertical, 3)
                                                     .background(
                                                         Capsule(style: .continuous)
                                                             .fill(Color.white)
@@ -4757,18 +4782,21 @@ public struct AreaPortfolioRoadmapWorkspaceView: View {
             .disabled(isFull)
             .allowsHitTesting(!isFull)
 
-            Text(
-                isMilestone
-                    ? "◆ \(taskBar.task.title.isEmpty ? store.tr("macos_untitled_todo") : taskBar.task.title)"
-                    : (taskBar.task.title.isEmpty ? store.tr("macos_untitled_todo") : taskBar.task.title)
-            )
-            .font(.system(size: 12, weight: (isSelected || isMilestone) ? .semibold : .regular))
+            HStack(spacing: 4) {
+                if isMilestone {
+                    Image(systemName: "diamond.fill")
+                        .symbolRenderingMode(.hierarchical)
+                        .font(.system(size: 8.5, weight: .bold))
+                }
+                Text(taskBar.task.title.isEmpty ? store.tr("macos_untitled_todo") : taskBar.task.title)
+                    .font(.system(size: 12, weight: (isSelected || isMilestone) ? .semibold : .regular))
+                    .lineLimit(1)
+            }
             .foregroundStyle(
                 taskBar.task.status == .completed
                     ? .secondary
                     : (isMilestone ? ThingsMacPalette.milestoneViolet : .primary)
             )
-            .lineLimit(1)
 
             Spacer(minLength: 2)
         }
@@ -5188,12 +5216,15 @@ public struct AreaPortfolioRoadmapWorkspaceView: View {
                         .rotationEffect(.degrees(45))
                         .frame(width: 22, height: 24)
 
-                    Text("◆ \(displayTitle)")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(isCompleted ? .secondary : tint)
-                        .lineLimit(1)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3.5)
+                    ThingsMilestoneBadgeContent(
+                        text: displayTitle,
+                        fontSize: 11,
+                        iconSize: 8.5,
+                        weight: .bold
+                    )
+                    .foregroundStyle(isCompleted ? .secondary : tint)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3.5)
                         .background(
                             Capsule(style: .continuous)
                                 .fill(isSelected ? tint.opacity(0.16) : ThingsMacPalette.cardSurface.opacity(0.96))

@@ -395,8 +395,7 @@ public struct QuickFindOverlay: View {
             ) {
                 dismiss()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                    store.settingsTab = .general
-                    store.isSettingsPresented = true
+                    store.openSettingsWindow(tab: .general)
                 }
             }
         ])
@@ -796,9 +795,13 @@ public struct QuickFindOverlay: View {
                         .foregroundStyle(proj.status != .active ? .secondary : .primary)
                     Spacer()
                     if proj.status == .active && proj.inProgressTaskCount > 0 {
-                        Text("◐ \(store.trf("v33_project_in_progress_count", proj.inProgressTaskCount))")
-                            .font(.system(size: 11, weight: .semibold, design: .rounded))
-                            .foregroundStyle(ThingsMacPalette.somedayAmber)
+                        ThingsInProgressBadgeContent(
+                            text: store.trf("v33_project_in_progress_count", proj.inProgressTaskCount),
+                            fontSize: 11,
+                            iconSize: 10,
+                            design: .rounded
+                        )
+                        .foregroundStyle(ThingsMacPalette.somedayAmber)
                     }
                     if let deadline = proj.deadline {
                         HStack(spacing: 3) {
@@ -880,12 +883,15 @@ public struct QuickFindOverlay: View {
                 Spacer()
                 HStack(spacing: 6) {
                     if task.status == .open && task.isInProgress {
-                        Text("◐ \(store.tr("v33_in_progress_badge"))")
-                            .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundStyle(ThingsMacPalette.somedayAmber)
-                            .padding(.horizontal, 6.5)
-                            .padding(.vertical, 2)
-                            .background(Capsule().fill(ThingsMacPalette.somedayAmber.opacity(0.14)))
+                        ThingsInProgressBadgeContent(
+                            text: store.tr("v33_in_progress_badge"),
+                            fontSize: 10.5,
+                            iconSize: 9.5
+                        )
+                        .foregroundStyle(ThingsMacPalette.somedayAmber)
+                        .padding(.horizontal, 6.5)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(ThingsMacPalette.somedayAmber.opacity(0.14)))
                     }
                     if totalChecklistCount > 0 {
                         Text("\(doneCount)/\(totalChecklistCount)")

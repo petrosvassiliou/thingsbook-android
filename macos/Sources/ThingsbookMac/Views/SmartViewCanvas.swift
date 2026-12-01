@@ -995,21 +995,24 @@ public struct SmartViewCanvas: View {
                     viewSortMenu
 
                     if project.status == .active && project.inProgressTaskCount > 0 {
-                        Text("◐ \(store.trf("v33_project_in_progress_count", project.inProgressTaskCount))")
-                            .font(.system(size: 11, weight: .semibold, design: .rounded))
-                            .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
-                            .foregroundStyle(ThingsMacPalette.somedayAmber)
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 4.5)
-                            .background(
-                                Capsule(style: .continuous)
-                                    .fill(ThingsMacPalette.somedayAmber.opacity(0.14))
-                            )
-                            .overlay(
-                                Capsule(style: .continuous)
-                                    .strokeBorder(ThingsMacPalette.somedayAmber.opacity(0.28), lineWidth: 0.75)
-                            )
+                        ThingsInProgressBadgeContent(
+                            text: store.trf("v33_project_in_progress_count", project.inProgressTaskCount),
+                            fontSize: 11,
+                            iconSize: 10,
+                            design: .rounded
+                        )
+                        .fixedSize(horizontal: true, vertical: false)
+                        .foregroundStyle(ThingsMacPalette.somedayAmber)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4.5)
+                        .background(
+                            Capsule(style: .continuous)
+                                .fill(ThingsMacPalette.somedayAmber.opacity(0.14))
+                        )
+                        .overlay(
+                            Capsule(style: .continuous)
+                                .strokeBorder(ThingsMacPalette.somedayAmber.opacity(0.28), lineWidth: 0.75)
+                        )
                     }
 
                     let stalledInfo = store.projectStalledInfo(project)
@@ -1673,15 +1676,19 @@ public struct SmartViewCanvas: View {
                                             .font(.system(size: 14.5, weight: .semibold))
                                         Spacer()
                                         if proj.inProgressTaskCount > 0 {
-                                            Text("◐ \(store.trf("v33_project_in_progress_count", proj.inProgressTaskCount))")
-                                                .font(.system(size: 11, weight: .semibold, design: .rounded))
-                                                .foregroundStyle(ThingsMacPalette.somedayAmber)
-                                                .padding(.horizontal, 7.5)
-                                                .padding(.vertical, 2.5)
-                                                .background(
-                                                    Capsule(style: .continuous)
-                                                        .fill(ThingsMacPalette.somedayAmber.opacity(0.13))
-                                                )
+                                            ThingsInProgressBadgeContent(
+                                                text: store.trf("v33_project_in_progress_count", proj.inProgressTaskCount),
+                                                fontSize: 11,
+                                                iconSize: 10,
+                                                design: .rounded
+                                            )
+                                            .foregroundStyle(ThingsMacPalette.somedayAmber)
+                                            .padding(.horizontal, 7.5)
+                                            .padding(.vertical, 2.5)
+                                            .background(
+                                                Capsule(style: .continuous)
+                                                    .fill(ThingsMacPalette.somedayAmber.opacity(0.13))
+                                            )
                                         }
                                         if proj.deadline != nil {
                                             Image(systemName: "flag")
@@ -1795,16 +1802,23 @@ public struct SmartViewCanvas: View {
             let summaryBadges = perspectiveFilterSummaryBadges(perspective)
             if !summaryBadges.isEmpty {
                 ThingsFlowLayout(horizontalSpacing: 6, verticalSpacing: 6) {
-                    ForEach(summaryBadges, id: \.self) { badge in
-                        Text(badge)
-                            .font(.system(size: 11.5, weight: .semibold))
-                            .foregroundStyle(ThingsMacPalette.accentBlue)
-                            .padding(.horizontal, 9.5)
-                            .padding(.vertical, 4)
-                            .background(
-                                Capsule(style: .continuous)
-                                    .fill(ThingsMacPalette.accentBlue.opacity(0.11))
-                            )
+                    ForEach(summaryBadges) { badge in
+                        HStack(spacing: 4) {
+                            if let systemImage = badge.systemImage {
+                                Image(systemName: systemImage)
+                                    .symbolRenderingMode(.hierarchical)
+                                    .font(.system(size: 10, weight: .semibold))
+                            }
+                            Text(badge.label)
+                                .font(.system(size: 11.5, weight: .semibold))
+                        }
+                        .foregroundStyle(badge.tint)
+                        .padding(.horizontal, 9.5)
+                        .padding(.vertical, 4)
+                        .background(
+                            Capsule(style: .continuous)
+                                .fill(badge.tint.opacity(0.11))
+                        )
                     }
                 }
             }
@@ -1820,39 +1834,53 @@ public struct SmartViewCanvas: View {
         }
     }
 
-    private func perspectiveFilterSummaryBadges(_ perspective: SavedPerspective) -> [String] {
-        var badges: [String] = []
+    private struct PerspectiveFilterSummaryBadge: Identifiable {
+        let id: String
+        let label: String
+        let systemImage: String?
+        let tint: Color
+    }
+
+    private func perspectiveFilterSummaryBadges(_ perspective: SavedPerspective) -> [PerspectiveFilterSummaryBadge] {
+        var badges: [PerspectiveFilterSummaryBadge] = []
         let dw = perspective.dueWindow.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         switch dw {
-        case "TODAY": badges.append(store.tr("view_today"))
-        case "UPCOMING": badges.append(store.tr("view_upcoming"))
-        case "ANYTIME": badges.append(store.tr("view_anytime"))
-        case "SOMEDAY": badges.append(store.tr("view_someday"))
+        case "TODAY": badges.append(PerspectiveFilterSummaryBadge(id: "dw:today", label: store.tr("view_today"), systemImage: nil, tint: ThingsMacPalette.accentBlue))
+        case "UPCOMING": badges.append(PerspectiveFilterSummaryBadge(id: "dw:upcoming", label: store.tr("view_upcoming"), systemImage: nil, tint: ThingsMacPalette.accentBlue))
+        case "ANYTIME": badges.append(PerspectiveFilterSummaryBadge(id: "dw:anytime", label: store.tr("view_anytime"), systemImage: nil, tint: ThingsMacPalette.accentBlue))
+        case "SOMEDAY": badges.append(PerspectiveFilterSummaryBadge(id: "dw:someday", label: store.tr("view_someday"), systemImage: nil, tint: ThingsMacPalette.accentBlue))
         default: break
         }
         if let effort = TaskEffortLevel.normalized(perspective.effortLevel) {
             switch effort {
-            case .quickWin: badges.append(store.tr("v30_effort_quick_win"))
-            case .medium: badges.append(store.tr("v30_effort_medium"))
-            case .deepFocus: badges.append(store.tr("v30_effort_deep_focus"))
+            case .quickWin: badges.append(PerspectiveFilterSummaryBadge(id: "eff:quick", label: store.tr("v30_effort_quick_win"), systemImage: nil, tint: ThingsMacPalette.accentBlue))
+            case .medium: badges.append(PerspectiveFilterSummaryBadge(id: "eff:med", label: store.tr("v30_effort_medium"), systemImage: nil, tint: ThingsMacPalette.accentBlue))
+            case .deepFocus: badges.append(PerspectiveFilterSummaryBadge(id: "eff:deep", label: store.tr("v30_effort_deep_focus"), systemImage: nil, tint: ThingsMacPalette.accentBlue))
             }
         }
         if let maxDur = perspective.maxDurationMinutes, maxDur > 0 {
-            badges.append("≤ \(TaskItem.formatCompactDuration(maxDur))")
+            badges.append(PerspectiveFilterSummaryBadge(id: "dur:\(maxDur)", label: "≤ \(TaskItem.formatCompactDuration(maxDur))", systemImage: nil, tint: ThingsMacPalette.accentBlue))
         }
         if let aid = perspective.areaId, let area = store.area(byId: aid) {
-            badges.append("\(store.tr("entity_area")): \(area.title)")
+            badges.append(PerspectiveFilterSummaryBadge(id: "area:\(aid)", label: "\(store.tr("entity_area")): \(area.title)", systemImage: nil, tint: ThingsMacPalette.accentBlue))
         }
         for cid in perspective.categoryIds {
             if let tag = store.tags.first(where: { $0.id == cid }) {
-                badges.append("#\(tag.title)")
+                badges.append(PerspectiveFilterSummaryBadge(id: "tag:\(cid)", label: "#\(tag.title)", systemImage: nil, tint: ThingsMacPalette.accentBlue))
             }
         }
         if perspective.actionableOnly {
-            badges.append(store.tr("v30_perspective_actionable_only"))
+            badges.append(PerspectiveFilterSummaryBadge(id: "act", label: store.tr("v30_perspective_actionable_only"), systemImage: nil, tint: ThingsMacPalette.accentBlue))
         }
         if perspective.inProgressOnly {
-            badges.append("◐ \(store.tr("v33_filter_in_progress_only"))")
+            badges.append(
+                PerspectiveFilterSummaryBadge(
+                    id: "wip",
+                    label: store.tr("v33_filter_in_progress_only"),
+                    systemImage: "circle.lefthalf.filled",
+                    tint: ThingsMacPalette.somedayAmber
+                )
+            )
         }
         return badges
     }
@@ -2238,8 +2266,7 @@ public struct SmartViewCanvas: View {
             .controlSize(.small)
 
             Button(store.tr("setup_banner_connect_btn")) {
-                store.settingsTab = .sync
-                store.isSettingsPresented = true
+                store.openSettingsWindow(tab: .sync)
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.small)
@@ -2787,12 +2814,15 @@ private struct TodayDailyTimelineView: View {
                         .lineLimit(1)
 
                     if task.status == .open && task.isInProgress {
-                        Text("◐ \(store.tr("v33_in_progress_badge"))")
-                            .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundStyle(ThingsMacPalette.somedayAmber)
-                            .padding(.horizontal, 6.5)
-                            .padding(.vertical, 1.5)
-                            .background(Capsule().fill(ThingsMacPalette.somedayAmber.opacity(0.14)))
+                        ThingsInProgressBadgeContent(
+                            text: store.tr("v33_in_progress_badge"),
+                            fontSize: 10.5,
+                            iconSize: 9.5
+                        )
+                        .foregroundStyle(ThingsMacPalette.somedayAmber)
+                        .padding(.horizontal, 6.5)
+                        .padding(.vertical, 1.5)
+                        .background(Capsule().fill(ThingsMacPalette.somedayAmber.opacity(0.14)))
                     }
 
                     if task.isMilestone {
@@ -2909,12 +2939,15 @@ private struct TodayDailyTimelineView: View {
                 .lineLimit(1)
 
             if task.status == .open && task.isInProgress {
-                Text("◐ \(store.tr("v33_in_progress_badge"))")
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(ThingsMacPalette.somedayAmber)
-                    .padding(.horizontal, 6.5)
-                    .padding(.vertical, 1.5)
-                    .background(Capsule().fill(ThingsMacPalette.somedayAmber.opacity(0.14)))
+                ThingsInProgressBadgeContent(
+                    text: store.tr("v33_in_progress_badge"),
+                    fontSize: 10.5,
+                    iconSize: 9.5
+                )
+                .foregroundStyle(ThingsMacPalette.somedayAmber)
+                .padding(.horizontal, 6.5)
+                .padding(.vertical, 1.5)
+                .background(Capsule().fill(ThingsMacPalette.somedayAmber.opacity(0.14)))
             }
 
             if task.isMilestone {
@@ -3042,21 +3075,23 @@ private struct TodayDailyTimelineView: View {
     }
 
     private var milestoneTimelinePill: some View {
-        Text("◆ \(store.tr("v30_milestone_label"))")
-            .font(.system(size: 10.5, weight: .semibold))
-            .lineLimit(1)
-            .fixedSize(horizontal: true, vertical: false)
-            .foregroundStyle(ThingsMacPalette.milestoneViolet)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 2)
-            .background(
-                Capsule(style: .continuous)
-                    .fill(ThingsMacPalette.milestoneViolet.opacity(0.14))
-            )
-            .overlay(
-                Capsule(style: .continuous)
-                    .strokeBorder(ThingsMacPalette.milestoneViolet.opacity(0.30), lineWidth: 0.75)
-            )
+        ThingsMilestoneBadgeContent(
+            text: store.tr("v30_milestone_label"),
+            fontSize: 10.5,
+            iconSize: 8.5
+        )
+        .fixedSize(horizontal: true, vertical: false)
+        .foregroundStyle(ThingsMacPalette.milestoneViolet)
+        .padding(.horizontal, 7)
+        .padding(.vertical, 2)
+        .background(
+            Capsule(style: .continuous)
+                .fill(ThingsMacPalette.milestoneViolet.opacity(0.14))
+        )
+        .overlay(
+            Capsule(style: .continuous)
+                .strokeBorder(ThingsMacPalette.milestoneViolet.opacity(0.30), lineWidth: 0.75)
+        )
     }
 
     private var conflictBadge: some View {

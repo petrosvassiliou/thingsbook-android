@@ -155,6 +155,7 @@ public struct ThingsbookMacApp: App {
 
         Settings {
             SettingsWindowView(store: store, showCloseButton: false)
+                .preferredColorScheme(store.resolvedColorScheme)
         }
         .windowResizability(.contentSize)
 

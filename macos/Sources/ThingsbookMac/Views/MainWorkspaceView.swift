@@ -8,6 +8,7 @@ public enum MacMagicPlusCoordinateSpace {
 
 public struct MainWorkspaceView: View {
     @ObservedObject var store: ThingsbookStore
+    @Environment(\.openSettings) private var openSettings
 
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var geoDetailWidth: CGFloat = 0
@@ -234,9 +235,11 @@ public struct MainWorkspaceView: View {
         }
         .preferredColorScheme(store.resolvedColorScheme)
         .onAppear {
+            store.openSettingsWindowHandler = { openSettings() }
             installTaskKeyboardMonitorIfNeeded()
         }
         .onDisappear {
+            store.openSettingsWindowHandler = nil
             removeTaskKeyboardMonitor()
         }
         .onChange(of: store.isTimelineFullScreen) { _, fullScreen in
@@ -280,9 +283,6 @@ public struct MainWorkspaceView: View {
         .sheet(isPresented: $store.isTemplatesSheetPresented) {
             TemplatesAndImportSheetView()
                 .environmentObject(store)
-        }
-        .sheet(isPresented: $store.isSettingsPresented) {
-            SettingsWindowView(store: store, showCloseButton: true)
         }
         .sheet(isPresented: $store.isNewProjectSheetPresented) {
             ProjectEditorSheetView(store: store, existingProject: nil, defaultAreaId: store.newProjectDefaultAreaId)
@@ -1286,8 +1286,7 @@ public struct MainWorkspaceView: View {
                         if !store.preferences.localOnlyDbMode && store.syncSnapshot.userEmailOrId != nil {
                             store.syncNow()
                         }
-                        store.settingsTab = .sync
-                        store.isSettingsPresented = true
+                        store.openSettingsWindow(tab: .sync)
                     }
                 ) {
                     HStack(spacing: 4.5) {
@@ -1307,8 +1306,7 @@ public struct MainWorkspaceView: View {
                     helpText: store.tr("topbar_tooltip_settings")
                 ) {
                     guard !isToolbarDisabled else { return }
-                    store.settingsTab = .general
-                    store.isSettingsPresented = true
+                    store.openSettingsWindow(tab: .general)
                 }
 
                 if canShowInspector {

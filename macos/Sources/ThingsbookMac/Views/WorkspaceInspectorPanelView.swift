@@ -78,7 +78,13 @@ public struct WorkspaceInspectorPanelView: View {
         }
         .frame(width: 348)
         .frame(maxHeight: .infinity, alignment: .top)
-        .background(ThingsMacPalette.subtleContainer.opacity(0.60))
+        .background {
+            ZStack {
+                MacVisualEffectBackground(material: .underPageBackground, blendingMode: .withinWindow)
+                ThingsMacPalette.inspectorTintOverlay
+            }
+            .ignoresSafeArea()
+        }
         .overlay(
             Rectangle()
                 .strokeBorder(
@@ -1539,8 +1545,9 @@ public struct WorkspaceInspectorPanelView: View {
                 .frame(width: 46, alignment: .leading)
 
             if task.isMilestone {
-                Text("◆")
-                    .font(.system(size: 10.5, weight: .bold))
+                Image(systemName: "diamond.fill")
+                    .symbolRenderingMode(.hierarchical)
+                    .font(.system(size: 9.5, weight: .bold))
                     .foregroundStyle(ThingsMacPalette.milestoneViolet)
             }
 
@@ -1672,11 +1679,12 @@ public struct WorkspaceInspectorPanelView: View {
 
         return HStack(spacing: 7) {
             if task.isMilestone {
-                Text("◆")
-                    .font(.system(size: 11, weight: .bold))
+                Image(systemName: "diamond.fill")
+                    .symbolRenderingMode(.hierarchical)
+                    .font(.system(size: 9.5, weight: .bold))
                     .foregroundStyle(ThingsMacPalette.milestoneViolet)
                     .padding(.horizontal, 5.5)
-                    .padding(.vertical, 2)
+                    .padding(.vertical, 3)
                     .background(
                         Capsule(style: .continuous)
                             .fill(ThingsMacPalette.milestoneViolet.opacity(0.15))

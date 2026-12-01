@@ -5,7 +5,6 @@ import ThingsbookCore
 public struct SettingsWindowView: View {
     @ObservedObject var store: ThingsbookStore
     public var showCloseButton: Bool = false
-    @Environment(\.dismiss) private var dismiss
 
     // Cloud Sync form state
     @State private var emailInput = ""
@@ -36,77 +35,61 @@ public struct SettingsWindowView: View {
     }
 
     public var body: some View {
-        VStack(spacing: 0) {
-            VStack(spacing: 0) {
-                if showCloseButton {
-                    HStack(spacing: 10) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(store.tr("settings_title"))
-                                .font(.system(size: 16, weight: .bold))
-                            Text(store.tr("settings_subtitle"))
-                                .font(.system(size: 11.5))
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Button {
-                            dismiss()
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.system(size: 18))
-                                .foregroundStyle(.secondary)
-                        }
-                        .buttonStyle(.plain)
-                        .thingsTooltip(store.tr("settings_close_tooltip"))
-                    }
-                    .padding(.horizontal, 20)
-                    .padding(.top, 14)
-                    .padding(.bottom, 6)
+        TabView(selection: $store.settingsTab) {
+            generalTab
+                .padding(16)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .tabItem {
+                    Label(tabTitle(for: .general), systemImage: tabSystemImage(for: .general))
                 }
+                .tag(SettingsSectionTab.general)
 
-                HStack(spacing: CGFloat(MacSettingsTabLayoutMetrics.interTabSpacing)) {
-                    ForEach(SettingsSectionTab.allCases) { tab in
-                        SettingsToolbarTabButton(
-                            title: tabTitle(for: tab),
-                            systemImage: tabSystemImage(for: tab),
-                            isSelected: store.settingsTab == tab
-                        ) {
-                            store.settingsTab = tab
-                        }
-                    }
+            syncTab
+                .padding(16)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .tabItem {
+                    Label(tabTitle(for: .sync), systemImage: tabSystemImage(for: .sync))
                 }
-                .frame(maxWidth: .infinity, alignment: .center)
-                .padding(.horizontal, CGFloat(MacSettingsTabLayoutMetrics.horizontalOuterPadding))
-                .padding(.top, showCloseButton ? 4 : 10)
-                .padding(.bottom, 10)
-            }
-            .background(ThingsMacPalette.cardSurface)
+                .tag(SettingsSectionTab.sync)
 
-            Divider()
-
-            Group {
-                switch store.settingsTab {
-                case .general:
-                    generalTab
-                case .sync:
-                    syncTab
-                case .calendar:
-                    calendarTab
-                case .notifications:
-                    notificationsTab
-                case .backup:
-                    backupTab
-                case .about:
-                    aboutTab
+            calendarTab
+                .padding(16)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .tabItem {
+                    Label(tabTitle(for: .calendar), systemImage: tabSystemImage(for: .calendar))
                 }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .padding(16)
+                .tag(SettingsSectionTab.calendar)
+
+            notificationsTab
+                .padding(16)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .tabItem {
+                    Label(tabTitle(for: .notifications), systemImage: tabSystemImage(for: .notifications))
+                }
+                .tag(SettingsSectionTab.notifications)
+
+            backupTab
+                .padding(16)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .tabItem {
+                    Label(tabTitle(for: .backup), systemImage: tabSystemImage(for: .backup))
+                }
+                .tag(SettingsSectionTab.backup)
+
+            aboutTab
+                .padding(16)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .tabItem {
+                    Label(tabTitle(for: .about), systemImage: tabSystemImage(for: .about))
+                }
+                .tag(SettingsSectionTab.about)
         }
         .frame(
             width: CGFloat(MacSettingsTabLayoutMetrics.recommendedWindowWidth),
             height: CGFloat(MacSettingsTabLayoutMetrics.recommendedWindowHeight)
         )
         .background(ThingsMacPalette.canvasBackground)
+        .preferredColorScheme(store.resolvedColorScheme)
         .onAppear {
             let active = FirebaseConfig.loadActive()
             if active.isCustom {
@@ -1378,67 +1361,5 @@ public struct SettingsWindowView: View {
             Spacer()
         }
         .padding(6)
-    }
-}
-
-private struct SettingsToolbarTabButton: View {
-    let title: String
-    let systemImage: String
-    let isSelected: Bool
-    let action: () -> Void
-
-    @State private var isHovering = false
-
-    var body: some View {
-        Button(action: action) {
-            VStack(spacing: 4) {
-                Image(systemName: systemImage)
-                    .symbolRenderingMode(.hierarchical)
-                    .font(.system(size: 18, weight: isSelected ? .semibold : .regular))
-                    .frame(height: 22)
-                    .foregroundStyle(
-                        isSelected
-                            ? ThingsMacPalette.accentBlue
-                            : (isHovering ? Color.primary.opacity(0.85) : Color.secondary)
-                    )
-
-                Text(title)
-                    .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .foregroundStyle(
-                        isSelected
-                            ? ThingsMacPalette.accentBlue
-                            : (isHovering ? Color.primary : Color.secondary)
-                    )
-            }
-            .padding(.horizontal, CGFloat(MacSettingsTabLayoutMetrics.tabHorizontalPadding))
-            .padding(.vertical, 7)
-            .frame(minWidth: CGFloat(MacSettingsTabLayoutMetrics.minTabWidth))
-            .background(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(
-                        isSelected
-                            ? ThingsMacPalette.accentBlue.opacity(0.13)
-                            : (isHovering ? Color.primary.opacity(0.055) : Color.clear)
-                    )
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .strokeBorder(
-                        isSelected
-                            ? ThingsMacPalette.accentBlue.opacity(0.28)
-                            : Color.clear,
-                        lineWidth: 1
-                    )
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering in
-            isHovering = hovering
-        }
-        .accessibilityLabel(title)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }

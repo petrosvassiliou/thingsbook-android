@@ -355,8 +355,9 @@ public struct GeminiAssistantSheet: View {
         let effortEnum = TaskEffortLevel.normalized(rt.effortLevel)
         return HStack(alignment: .center, spacing: 6) {
             if rt.isMilestone {
-                Text("◆")
-                    .font(.system(size: 11, weight: .bold))
+                Image(systemName: "diamond.fill")
+                    .symbolRenderingMode(.hierarchical)
+                    .font(.system(size: 9.5, weight: .bold))
                     .foregroundStyle(ThingsMacPalette.milestoneViolet)
             } else {
                 Text("•")

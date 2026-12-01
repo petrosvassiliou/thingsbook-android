@@ -409,12 +409,12 @@ final class ThingsbookCoreTests: XCTestCase {
     // MARK: - 7. v2.0.0-beta.11 AppUpdateService Beta Channel, Stable Isolation & Version Bump
 
     func testAppUpdateServiceSemanticVersioningAndBetaIsolationV181() {
-        XCTAssertEqual(AppUpdateService.currentVersion, "3.3.6")
-        XCTAssertEqual(AppUpdateService.displayVersion, "3.3.6")
-        XCTAssertEqual(AppUpdateService.currentBuildNumber, 127)
+        XCTAssertEqual(AppUpdateService.currentVersion, "3.3.7")
+        XCTAssertEqual(AppUpdateService.displayVersion, "3.3.7")
+        XCTAssertEqual(AppUpdateService.currentBuildNumber, 128)
         XCTAssertFalse(AppUpdateService.currentVersionIsPrerelease)
-        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.3.6", current: "3.3.5"))
-        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.3.6", current: "3.3.4"))
+        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.3.7", current: "3.3.6"))
+        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.3.7", current: "3.3.5"))
         XCTAssertFalse(AppUpdateService.resolveEffectiveIncludeBeta(requested: false))
         XCTAssertTrue(AppUpdateService.resolveEffectiveIncludeBeta(requested: true))
         XCTAssertFalse(AppUpdateService.isSemanticNewer(remote: "3.0.0-beta.19", current: "2.5.0", includeBeta: false))
@@ -7391,5 +7391,81 @@ final class ThingsbookCoreTests: XCTestCase {
         XCTAssertTrue(storeSource.contains("public func dropTasksOntoThisEvening(_ payloads: [String]) -> Bool"))
         XCTAssertTrue(smartCanvasSource.contains("store.dropTasksOntoThisEvening(payloads)"))
         XCTAssertTrue(smartCanvasSource.contains("store.dropTasksOntoWorkloadDay(payloads, epochDay: epochDay, isToday: false)"))
+    }
+
+    func testV337MacNativeGroup1UiPolishContracts() throws {
+        let macosRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+
+        let sidebarSource = try String(
+            contentsOf: macosRoot.appendingPathComponent("Sources/ThingsbookMac/Views/SidebarView.swift"),
+            encoding: .utf8
+        )
+        let themeSource = try String(
+            contentsOf: macosRoot.appendingPathComponent("Sources/ThingsbookMac/Theme/ThingsMacTheme.swift"),
+            encoding: .utf8
+        )
+        let inspectorSource = try String(
+            contentsOf: macosRoot.appendingPathComponent("Sources/ThingsbookMac/Views/WorkspaceInspectorPanelView.swift"),
+            encoding: .utf8
+        )
+        let settingsSource = try String(
+            contentsOf: macosRoot.appendingPathComponent("Sources/ThingsbookMac/Views/SettingsWindowView.swift"),
+            encoding: .utf8
+        )
+        let mainWorkspaceSource = try String(
+            contentsOf: macosRoot.appendingPathComponent("Sources/ThingsbookMac/Views/MainWorkspaceView.swift"),
+            encoding: .utf8
+        )
+        let storeSource = try String(
+            contentsOf: macosRoot.appendingPathComponent("Sources/ThingsbookMac/State/ThingsbookStore.swift"),
+            encoding: .utf8
+        )
+
+        // 1. Web-style Sidebar brand header removed + native NSVisualEffectView vibrancy on Sidebar & Inspector
+        XCTAssertFalse(
+            sidebarSource.contains("ThingsResourceLoader.appIconImage()"),
+            "SidebarView must not render redundant web-style app icon brand header beneath traffic lights"
+        )
+        XCTAssertFalse(
+            sidebarSource.contains("store.tr(\"app_name\")"),
+            "SidebarView must not render redundant app_name brand header beneath traffic lights"
+        )
+        XCTAssertTrue(sidebarSource.contains("MacVisualEffectBackground(material: .sidebar, blendingMode: .behindWindow)"))
+        XCTAssertTrue(inspectorSource.contains("MacVisualEffectBackground(material: .underPageBackground, blendingMode: .withinWindow)"))
+        XCTAssertTrue(themeSource.contains("public struct MacVisualEffectBackground: NSViewRepresentable"))
+        XCTAssertTrue(themeSource.contains("public struct ThingsInProgressBadgeContent: View"))
+        XCTAssertTrue(themeSource.contains("public struct ThingsMilestoneBadgeContent: View"))
+
+        // 2. Zero raw Unicode text badge glyphs (◐ / ◆) inside SwiftUI Text(...) across macOS views
+        let viewFiles = [
+            "TaskRowCardView.swift",
+            "SmartViewCanvas.swift",
+            "QuickFindOverlay.swift",
+            "QuickEntrySheetView.swift",
+            "GeminiAssistantSheet.swift",
+            "WorkspaceInspectorPanelView.swift",
+            "ProjectBoardAndRoadmapView.swift"
+        ]
+        for file in viewFiles {
+            let src = try String(
+                contentsOf: macosRoot.appendingPathComponent("Sources/ThingsbookMac/Views/\(file)"),
+                encoding: .utf8
+            )
+            XCTAssertFalse(src.contains("Text(\"◐"), "\(file) must use SF Symbol circle.lefthalf.filled instead of Text(\"◐...\")")
+            XCTAssertFalse(src.contains("Text(\"◆"), "\(file) must use SF Symbol diamond.fill instead of Text(\"◆...\")")
+        }
+
+        // 3. Unified native macOS Settings window (TabView + openSettingsWindow, no modal sheet)
+        XCTAssertTrue(settingsSource.contains("TabView(selection: $store.settingsTab)"))
+        XCTAssertTrue(storeSource.contains("public func openSettingsWindow(tab: SettingsSectionTab = .general)"))
+        XCTAssertTrue(mainWorkspaceSource.contains("store.openSettingsWindow(tab: .general)"))
+        XCTAssertTrue(mainWorkspaceSource.contains("store.openSettingsWindow(tab: .sync)"))
+        XCTAssertFalse(
+            mainWorkspaceSource.contains(".sheet(isPresented: $store.isSettingsPresented)"),
+            "MainWorkspaceView must route Settings to the native standalone macOS Settings window instead of a modal sheet"
+        )
     }
 }

@@ -1,18 +1,6 @@
-name: Deploy ChromeOS PWA to Firebase Hosting
+name: Deploy ChromeOS PWA to Firebase Hosting (Archived Manual-Only)
 
 on:
-  push:
-    branches:
-      - main
-      - 'beta*'
-      - 'alpha*'
-    tags:
-      - 'v*'
-    paths:
-      - 'chromeos-pwa/**'
-      - 'firebase.json'
-      - '.firebaserc'
-      - '.github/workflows/deploy-chromeos-pwa.yml'
   workflow_dispatch:
 
 concurrency:

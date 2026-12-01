@@ -43,54 +43,6 @@ public struct SidebarView: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            // Brand Header (Icon B Glacier Liquid Glass Book Emblem)
-            HStack(spacing: 9) {
-                if let appIcon = ThingsResourceLoader.appIconImage() {
-                    Image(nsImage: appIcon)
-                        .resizable()
-                        .interpolation(.high)
-                        .frame(width: 28, height: 28)
-                } else {
-                    RoundedRectangle(cornerRadius: 7.5, style: .continuous)
-                        .fill(
-                            LinearGradient(
-                                colors: [ThingsMacPalette.inboxBlue, ThingsMacPalette.accentBlue],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                        .frame(width: 26, height: 26)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 7.5, style: .continuous)
-                                .strokeBorder(Color.white.opacity(0.55), lineWidth: 0.9)
-                        )
-                        .overlay {
-                            Image(systemName: "book.pages.fill")
-                                .font(.system(size: 12.5, weight: .semibold))
-                                .foregroundStyle(.white)
-                        }
-                        .shadow(color: ThingsMacPalette.accentBlue.opacity(0.28), radius: 5, y: 2)
-                }
-
-                Text(store.tr("app_name"))
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(.primary)
-
-                if AppUpdateService.currentVersionIsPrerelease {
-                    Text(store.tr("v2_beta_badge"))
-                        .font(.system(size: 9.5, weight: .bold, design: .rounded))
-                        .foregroundStyle(ThingsMacPalette.accentBlue)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 1.5)
-                        .background(Capsule().fill(ThingsMacPalette.accentBlue.opacity(0.16)))
-                }
-
-                Spacer()
-            }
-            .padding(.horizontal, 14)
-            .padding(.top, 12)
-            .padding(.bottom, 10)
-
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     // 1. 2x2 Bento Focus Grid (Inbox, Today, Upcoming, Anytime)
@@ -145,12 +97,13 @@ public struct SidebarView: View {
                         }
                     }
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
+                .padding(.horizontal, 12)
+                .padding(.top, 10)
+                .padding(.bottom, 6)
             }
 
             Divider()
-                .opacity(0.65)
+                .opacity(0.55)
 
             // 2-Row Bottom Sidebar Dock: Row 1 = Full-Width "+ New Project ▾" Menu, Row 2 = Spaced Utility Dock
             VStack(alignment: .leading, spacing: 7) {
@@ -318,22 +271,11 @@ public struct SidebarView: View {
         }
         .background {
             ZStack {
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(.ultraThinMaterial)
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(ThingsMacPalette.subtleContainer.opacity(0.62))
+                MacVisualEffectBackground(material: .sidebar, blendingMode: .behindWindow)
+                ThingsMacPalette.sidebarTintOverlay
             }
+            .ignoresSafeArea()
         }
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.85)
-        )
-        .shadow(color: Color.black.opacity(0.07), radius: 10, x: 0, y: 4)
-        .padding(.leading, 8)
-        .padding(.trailing, 6)
-        .padding(.vertical, 8)
-        .background(ThingsMacPalette.canvasBackground.ignoresSafeArea())
     }
 
     private func smartViewShortcut(for view: SmartView) -> String {

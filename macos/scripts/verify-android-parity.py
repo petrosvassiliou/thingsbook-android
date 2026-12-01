@@ -150,21 +150,6 @@ def main() -> int:
         if not cur_build or int(cur_build.group(1)) != android_version_code:
             fail(f"AppUpdateService.currentBuildNumber ({cur_build.group(1) if cur_build else None}) != Android ({android_version_code})")
 
-    pwa_pkg_file = REPO_ROOT / "chromeos-pwa" / "package.json"
-    pwa_types_file = REPO_ROOT / "chromeos-pwa" / "src" / "domain" / "types.ts"
-    if pwa_pkg_file.is_file():
-        pwa_pkg = json.loads(pwa_pkg_file.read_text(encoding="utf-8"))
-        if pwa_pkg.get("version") != android_version_name:
-            fail(f"chromeos-pwa/package.json version ({pwa_pkg.get('version')}) != Android ({android_version_name})")
-    if pwa_types_file.is_file():
-        pwa_types_src = pwa_types_file.read_text(encoding="utf-8")
-        pwa_ver = re.search(r"APP_VERSION\s*=\s*'([^']+)'", pwa_types_src)
-        pwa_build = re.search(r"APP_BUILD_CODE\s*=\s*(\d+)", pwa_types_src)
-        if not pwa_ver or pwa_ver.group(1) != android_version_name:
-            fail(f"chromeos-pwa types.ts APP_VERSION ({pwa_ver.group(1) if pwa_ver else None}) != Android ({android_version_name})")
-        if not pwa_build or int(pwa_build.group(1)) != android_version_code:
-            fail(f"chromeos-pwa types.ts APP_BUILD_CODE ({pwa_build.group(1) if pwa_build else None}) != Android ({android_version_code})")
-
     if not STRINGS_JSON.is_file() or not CORE_STRINGS_JSON.is_file():
         fail("Missing strings.json — run python3 macos/scripts/sync-strings-from-android.py")
 

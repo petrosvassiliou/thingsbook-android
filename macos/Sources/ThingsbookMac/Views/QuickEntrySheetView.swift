@@ -430,8 +430,9 @@ public struct QuickEntrySheetView: View {
                 .lineLimit(1)
             Spacer()
             if task.status == .open && task.isInProgress {
-                Text("◐")
-                    .font(.system(size: 11, weight: .bold))
+                Image(systemName: "circle.lefthalf.filled")
+                    .symbolRenderingMode(.hierarchical)
+                    .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(ThingsMacPalette.somedayAmber)
             }
             if let firstTag = task.tags.first {

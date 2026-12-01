@@ -84,11 +84,7 @@ public final class ThingsbookAppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func dockVoiceTodo() {
         guard store?.isLocked != true else { return }
-        NSApp.activate(ignoringOtherApps: true)
-        store?.quickEntryPrefillTitle = ""
-        store?.quickEntryPrefillNotes = ""
-        store?.quickEntryAutoStartVoice = true
-        store?.isQuickEntryPresented = true
+        store?.presentQuickEntryHUD(prefillTitle: "", prefillNotes: "", autoStartVoice: true)
     }
 
     @objc private func dockShowToday() {
@@ -116,10 +112,7 @@ public final class ThingsbookAppDelegate: NSObject, NSApplicationDelegate {
         let firstLine = String((lines.first ?? text).prefix(240))
         let rest = lines.dropFirst().joined(separator: "\n")
 
-        NSApp.activate(ignoringOtherApps: true)
-        store?.quickEntryPrefillTitle = firstLine
-        store?.quickEntryPrefillNotes = rest
-        store?.isQuickEntryPresented = true
+        store?.presentQuickEntryHUD(prefillTitle: firstLine, prefillNotes: rest, autoStartVoice: false)
     }
 }
 
@@ -136,6 +129,7 @@ public struct ThingsbookMacApp: App {
                 .frame(minWidth: 846, minHeight: 560)
                 .onAppear {
                     appDelegate.store = store
+                    MacQuickEntryHUDController.shared.bind(to: store)
                 }
                 .onOpenURL { url in
                     guard !store.isLocked else { return }
@@ -153,6 +147,17 @@ public struct ThingsbookMacApp: App {
             ThingsCommandMenus(store: store)
         }
 
+        WindowGroup("Thingsbook", id: "secondary-workspace", for: SecondaryWorkspaceWindowSeed.self) { $seed in
+            SecondaryWorkspaceWindowView(
+                primaryStore: store,
+                initialDestination: seed?.destination ?? .smartView(.today)
+            )
+            .frame(minWidth: 846, minHeight: 560)
+        }
+        .windowStyle(.automatic)
+        .windowToolbarStyle(.unified(showsTitle: false))
+        .defaultSize(width: 1080, height: 720)
+
         Settings {
             SettingsWindowView(store: store, showCloseButton: false)
                 .preferredColorScheme(store.resolvedColorScheme)
@@ -164,15 +169,46 @@ public struct ThingsbookMacApp: App {
                 MenuBarLockedPopoverView(store: store)
             } else {
                 QuickEntrySheetView(store: store, isMenuBarPopover: true)
+                    .onAppear {
+                        appDelegate.store = store
+                        MacQuickEntryHUDController.shared.bind(to: store)
+                    }
             }
         } label: {
-            if let img = ThingsResourceLoader.menuBarIconImage() {
+            if !store.isLocked, let focus = store.focusTimer {
+                HStack(spacing: 4) {
+                    Image(
+                        systemName: focus.isBreakMode
+                            ? "cup.and.saucer.fill"
+                            : (focus.isPaused ? "pause.circle.fill" : "timer")
+                    )
+                    Text(focus.formattedCountdown)
+                        .monospacedDigit()
+                }
+            } else if let img = ThingsResourceLoader.menuBarIconImage() {
                 Image(nsImage: img)
             } else {
                 Image(systemName: "book.pages.fill")
             }
         }
         .menuBarExtraStyle(.window)
+    }
+}
+
+private struct SecondaryWorkspaceWindowView: View {
+    @StateObject private var windowStore: ThingsbookStore
+
+    init(primaryStore: ThingsbookStore, initialDestination: NavigationDestination) {
+        _windowStore = StateObject(
+            wrappedValue: ThingsbookStore(
+                sharingCoreFrom: primaryStore,
+                initialDestination: initialDestination
+            )
+        )
+    }
+
+    var body: some View {
+        MainWorkspaceView(store: windowStore)
     }
 }
 

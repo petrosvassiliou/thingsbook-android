@@ -1,8 +1,19 @@
 import Foundation
+import Combine
 import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
 import ThingsbookCore
+
+public struct SecondaryWorkspaceWindowSeed: Hashable, Codable, Sendable {
+    public var windowId: UUID
+    public var destination: NavigationDestination
+
+    public init(windowId: UUID = UUID(), destination: NavigationDestination = .smartView(.today)) {
+        self.windowId = windowId
+        self.destination = destination
+    }
+}
 
 public enum GeminiSheetTab: String, CaseIterable, Identifiable {
     case brainDump
@@ -48,11 +59,16 @@ public enum ExpandedTaskPresentationMode: String, Sendable {
 public final class ThingsbookStore: ObservableObject {
     public let database: ThingsSQLiteDatabase
     public let cloudSync: FirebaseCloudSyncService
+    public weak var primaryStore: ThingsbookStore? = nil
 
     // MARK: - Published Workspace State
     @Published public var preferences: AppPreferences {
         didSet {
+            guard !isApplyingMirroredState else { return }
             preferences.save()
+            if let primary = primaryStore, primary.preferences != preferences {
+                primary.preferences = preferences
+            }
             if oldValue.viewSortMode != preferences.viewSortMode {
                 applyViewSortToLoadedTasks()
             }
@@ -234,8 +250,13 @@ public final class ThingsbookStore: ObservableObject {
     @Published public var isSettingsPresented = false
     @Published public var settingsTab: SettingsSectionTab = .general
     public var openSettingsWindowHandler: (() -> Void)? = nil
+    public var openSecondaryWindowHandler: ((NavigationDestination) -> Void)? = nil
 
     public func openSettingsWindow(tab: SettingsSectionTab = .general) {
+        if let primary = primaryStore {
+            primary.openSettingsWindow(tab: tab)
+            return
+        }
         settingsTab = tab
         isSettingsPresented = false
         NSApp.activate(ignoringOtherApps: true)
@@ -244,6 +265,45 @@ public final class ThingsbookStore: ObservableObject {
         } else {
             NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
         }
+    }
+
+    public func openInNewWindow(_ destination: NavigationDestination? = nil) {
+        guard !isLocked else { return }
+        let target = destination ?? selectedDestination
+        NSApp.activate(ignoringOtherApps: true)
+        if let handler = openSecondaryWindowHandler ?? primaryStore?.openSecondaryWindowHandler {
+            handler(target)
+        }
+    }
+
+    public func presentQuickEntryHUD(
+        prefillTitle: String? = nil,
+        prefillNotes: String? = nil,
+        autoStartVoice: Bool = false,
+        toggleIfOpen: Bool = false
+    ) {
+        if let primary = primaryStore {
+            primary.presentQuickEntryHUD(
+                prefillTitle: prefillTitle,
+                prefillNotes: prefillNotes,
+                autoStartVoice: autoStartVoice,
+                toggleIfOpen: toggleIfOpen
+            )
+            return
+        }
+        guard !isLocked else { return }
+        if toggleIfOpen && isQuickEntryPresented && !autoStartVoice {
+            isQuickEntryPresented = false
+            return
+        }
+        if let prefillTitle {
+            quickEntryPrefillTitle = prefillTitle
+        }
+        if let prefillNotes {
+            quickEntryPrefillNotes = prefillNotes
+        }
+        quickEntryAutoStartVoice = autoStartVoice
+        isQuickEntryPresented = true
     }
 
     @Published public var isNewProjectSheetPresented = false
@@ -279,7 +339,6 @@ public final class ThingsbookStore: ObservableObject {
     /// Non-nil identifier whenever any modal sheet or overlay is currently presented.
     public var activeSheet: String? {
         if isQuickFindPresented { return "quickFind" }
-        if isQuickEntryPresented { return "quickEntry" }
         if previewingAttachment != nil { return "attachmentPreview" }
         if isGeminiSheetPresented { return "gemini" }
         if isWeeklyReviewPresented { return "weeklyReview" }
@@ -309,6 +368,131 @@ public final class ThingsbookStore: ObservableObject {
     private var appActivationObserver: NSObjectProtocol?
     private var workspaceWakeObserver: NSObjectProtocol?
     private var appTerminateObserver: NSObjectProtocol?
+    private var dbMutationObserverId: UUID?
+    private var dbRemoteSyncObserverId: UUID?
+    private var mirroredStateCancellables = Set<AnyCancellable>()
+    private var isApplyingMirroredState = false
+
+    deinit {
+        if let mutId = dbMutationObserverId {
+            database.removeMutationObserver(mutId)
+        }
+        if let remId = dbRemoteSyncObserverId {
+            database.removeRemoteSyncObserver(remId)
+        }
+    }
+
+    public init(
+        sharingCoreFrom primary: ThingsbookStore,
+        initialDestination: NavigationDestination = .smartView(.today)
+    ) {
+        self.primaryStore = primary
+        self.database = primary.database
+        self.cloudSync = primary.cloudSync
+        self.preferences = primary.preferences
+        self.showPerspectivesInSidebar = primary.showPerspectivesInSidebar
+        self.selectedDestination = initialDestination
+        self.isLocked = primary.isLocked
+        self.syncSnapshot = primary.syncSnapshot
+        self.calendarEvents = primary.calendarEvents
+        self.availableCalendars = primary.availableCalendars
+        self.availableUpdate = primary.availableUpdate
+        self.updatePhase = primary.updatePhase
+        self.focusTimer = primary.focusTimer
+
+        reloadSnapshot()
+
+        self.dbMutationObserverId = database.addMutationObserver { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.reloadSnapshot()
+                self.primaryStore?.scheduleCloudSyncDebounced()
+            }
+        }
+        self.dbRemoteSyncObserverId = database.addRemoteSyncObserver { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.reloadSnapshot()
+            }
+        }
+
+        primary.$preferences
+            .dropFirst()
+            .sink { [weak self] nextPrefs in
+                guard let self, self.preferences != nextPrefs else { return }
+                let sortChanged = self.preferences.viewSortMode != nextPrefs.viewSortMode
+                self.isApplyingMirroredState = true
+                self.preferences = nextPrefs
+                self.isApplyingMirroredState = false
+                if sortChanged {
+                    self.applyViewSortToLoadedTasks()
+                }
+            }
+            .store(in: &mirroredStateCancellables)
+
+        primary.$focusTimer
+            .dropFirst()
+            .sink { [weak self] nextFocus in
+                guard let self, self.focusTimer != nextFocus else { return }
+                self.focusTimer = nextFocus
+                if nextFocus == nil && self.isZenFocusPresented {
+                    self.isZenFocusPresented = false
+                }
+            }
+            .store(in: &mirroredStateCancellables)
+
+        primary.$isLocked
+            .dropFirst()
+            .sink { [weak self] locked in
+                if self?.isLocked != locked {
+                    self?.isLocked = locked
+                }
+            }
+            .store(in: &mirroredStateCancellables)
+
+        primary.$syncSnapshot
+            .dropFirst()
+            .sink { [weak self] snap in
+                self?.syncSnapshot = snap
+            }
+            .store(in: &mirroredStateCancellables)
+
+        primary.$calendarEvents
+            .dropFirst()
+            .sink { [weak self] events in
+                self?.calendarEvents = events
+            }
+            .store(in: &mirroredStateCancellables)
+
+        primary.$availableCalendars
+            .dropFirst()
+            .sink { [weak self] cals in
+                self?.availableCalendars = cals
+            }
+            .store(in: &mirroredStateCancellables)
+
+        primary.$availableUpdate
+            .dropFirst()
+            .sink { [weak self] upd in
+                self?.availableUpdate = upd
+            }
+            .store(in: &mirroredStateCancellables)
+
+        primary.$updatePhase
+            .dropFirst()
+            .sink { [weak self] phase in
+                self?.updatePhase = phase
+            }
+            .store(in: &mirroredStateCancellables)
+
+        primary.$showPerspectivesInSidebar
+            .dropFirst()
+            .sink { [weak self] visible in
+                if self?.showPerspectivesInSidebar != visible {
+                    self?.showPerspectivesInSidebar = visible
+                }
+            }
+            .store(in: &mirroredStateCancellables)
+    }
 
     public init(databasePath: String? = nil) {
         let prefs = AppPreferences.load()
@@ -2931,6 +3115,11 @@ public final class ThingsbookStore: ObservableObject {
     }
 
     public func startFocusTimer(for task: TaskItem) {
+        if let primary = primaryStore {
+            flushModalDraftsIfNeeded()
+            primary.startFocusTimer(for: task)
+            return
+        }
         flushModalDraftsIfNeeded()
         flushActiveFocusMinutes(roundUpPartial: true)
         focusTimerCancellable?.invalidate()
@@ -2955,6 +3144,10 @@ public final class ThingsbookStore: ObservableObject {
     }
 
     public func startZenShortBreak() {
+        if let primary = primaryStore {
+            primary.startZenShortBreak()
+            return
+        }
         guard let currentFt = focusTimer else { return }
         flushActiveFocusMinutes(roundUpPartial: true)
         focusTimerCancellable?.invalidate()
@@ -2972,6 +3165,10 @@ public final class ThingsbookStore: ObservableObject {
     }
 
     public func resumeFocusFromBreak() {
+        if let primary = primaryStore {
+            primary.resumeFocusFromBreak()
+            return
+        }
         guard let currentFt = focusTimer else { return }
         if let task = taskIncludingTrash(byId: currentFt.taskId), !task.isDeleted {
             startFocusTimer(for: task)
@@ -2992,12 +3189,20 @@ public final class ThingsbookStore: ObservableObject {
     }
 
     public func toggleFocusTimerPause() {
+        if let primary = primaryStore {
+            primary.toggleFocusTimerPause()
+            return
+        }
         guard var ft = focusTimer else { return }
         ft.isPaused.toggle()
         focusTimer = ft
     }
 
     public func addFiveMinutesToFocusTimer() {
+        if let primary = primaryStore {
+            primary.addFiveMinutesToFocusTimer()
+            return
+        }
         guard var ft = focusTimer else { return }
         ft.remainingSeconds += 5 * 60
         ft.totalSeconds += 5 * 60
@@ -3008,6 +3213,11 @@ public final class ThingsbookStore: ObservableObject {
     }
 
     public func stopFocusTimer() {
+        if let primary = primaryStore {
+            isZenFocusPresented = false
+            primary.stopFocusTimer()
+            return
+        }
         flushActiveFocusMinutes(roundUpPartial: true)
         focusTimerCancellable?.invalidate()
         focusTimerCancellable = nil
@@ -3020,6 +3230,10 @@ public final class ThingsbookStore: ObservableObject {
     // MARK: - Cloud Sync & Calendar
 
     public func scheduleCloudSyncDebounced() {
+        if let primary = primaryStore {
+            primary.scheduleCloudSyncDebounced()
+            return
+        }
         guard !preferences.localOnlyDbMode else { return }
         syncDebounceTask?.cancel()
         syncDebounceTask = Task {
@@ -3324,6 +3538,10 @@ public final class ThingsbookStore: ObservableObject {
     // MARK: - App Lock, Updates, Midnight & Notification Actions
 
     public func unlockWithBiometrics() {
+        if let primary = primaryStore {
+            primary.unlockWithBiometrics()
+            return
+        }
         Task {
             let ok = await BiometricLockService.authenticate(reason: tr("macos_app_lock_subtitle"))
             if ok {

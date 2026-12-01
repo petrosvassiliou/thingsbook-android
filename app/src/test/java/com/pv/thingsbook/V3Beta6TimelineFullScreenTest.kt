@@ -181,8 +181,8 @@ class V3Beta6TimelineFullScreenTest {
             Regex("""readOnly\s*=\s*readOnly""").findAll(lanesChunk).count()
         )
 
-        assertEquals("3.4.1", BuildConfig.VERSION_NAME)
-        assertFalse("3.4.1 GA must not contain -beta", BuildConfig.VERSION_NAME.contains("-beta"))
-        assertEquals(134, BuildConfig.VERSION_CODE)
+        assertEquals("3.5.0", BuildConfig.VERSION_NAME)
+        assertFalse("3.5.0 GA must not contain -beta", BuildConfig.VERSION_NAME.contains("-beta"))
+        assertEquals(135, BuildConfig.VERSION_CODE)
     }
 }

@@ -4,10 +4,16 @@ import ThingsbookCore
 
 public struct ThingsCommandMenus: Commands {
     @ObservedObject var store: ThingsbookStore
+    @FocusedObject private var focusedStore: ThingsbookStore?
     @Environment(\.openSettings) private var openSettings
 
     public init(store: ThingsbookStore) {
         self.store = store
+    }
+
+    @MainActor
+    private var activeStore: ThingsbookStore {
+        focusedStore ?? store
     }
 
     @MainActor
@@ -20,7 +26,7 @@ public struct ThingsCommandMenus: Commands {
 
     @MainActor
     private var isCommandBlocked: Bool {
-        store.isLocked || store.isTimelineFullScreen || store.activeSheet != nil
+        activeStore.isLocked || activeStore.isTimelineFullScreen || activeStore.activeSheet != nil
     }
 
     @MainActor
@@ -30,10 +36,10 @@ public struct ThingsCommandMenus: Commands {
 
     @MainActor
     private var pinTargetIds: [String] {
-        if !store.selectedTaskIds.isEmpty {
-            return Array(store.selectedTaskIds)
+        if !activeStore.selectedTaskIds.isEmpty {
+            return Array(activeStore.selectedTaskIds)
         }
-        if let exp = store.expandedTaskId {
+        if let exp = activeStore.expandedTaskId {
             return [exp]
         }
         return []
@@ -43,7 +49,7 @@ public struct ThingsCommandMenus: Commands {
     private var allPinTargetsPinned: Bool {
         let ids = pinTargetIds
         guard !ids.isEmpty else { return false }
-        let matches = (store.allOpenTasks + store.logbookTasks).filter { ids.contains($0.id) }
+        let matches = (activeStore.allOpenTasks + activeStore.logbookTasks).filter { ids.contains($0.id) }
         return !matches.isEmpty && matches.allSatisfy(\.isPinned)
     }
 
@@ -51,7 +57,7 @@ public struct ThingsCommandMenus: Commands {
     private var allTargetsMilestone: Bool {
         let ids = pinTargetIds
         guard !ids.isEmpty else { return false }
-        let matches = (store.allOpenTasks + store.logbookTasks).filter { ids.contains($0.id) }
+        let matches = (activeStore.allOpenTasks + activeStore.logbookTasks).filter { ids.contains($0.id) }
         return !matches.isEmpty && matches.allSatisfy(\.isMilestone)
     }
 
@@ -59,7 +65,7 @@ public struct ThingsCommandMenus: Commands {
     private var openInProgressTargetTasks: [TaskItem] {
         let ids = pinTargetIds
         guard !ids.isEmpty else { return [] }
-        return store.allOpenTasks.filter { ids.contains($0.id) && $0.status == .open && !$0.isDeleted }
+        return activeStore.allOpenTasks.filter { ids.contains($0.id) && $0.status == .open && !$0.isDeleted }
     }
 
     @MainActor
@@ -70,143 +76,145 @@ public struct ThingsCommandMenus: Commands {
 
     public var body: some Commands {
         CommandGroup(after: .appInfo) {
-            Button(store.tr("settings_updates_search_btn") + "…") {
+            Button(activeStore.tr("settings_updates_search_btn") + "…") {
                 guard !isCommandBlocked else { return }
-                store.settingsTab = .about
-                store.isSettingsPresented = false
+                let root = activeStore.primaryStore ?? activeStore
+                root.settingsTab = .about
+                root.isSettingsPresented = false
                 NSApp.activate(ignoringOtherApps: true)
                 openSettings()
                 Task {
-                    _ = await store.performManualUpdateCheck()
+                    _ = await root.performManualUpdateCheck()
                 }
             }
             .disabled(isCommandBlocked)
         }
 
         CommandGroup(replacing: .newItem) {
-            Button(store.tr("entity_new_todo")) {
+            Button(activeStore.tr("entity_new_todo")) {
                 guard !isCommandBlocked else { return }
-                store.createNewTaskInCurrentContext()
+                activeStore.createNewTaskInCurrentContext()
             }
             .keyboardShortcut("n", modifiers: [.command])
             .disabled(isCommandBlocked)
 
-            Button(store.tr("macos_menubar_quick_entry")) {
-                guard !isCommandBlocked else { return }
-                store.quickEntryPrefillTitle = ""
-                store.quickEntryPrefillNotes = ""
-                store.quickEntryAutoStartVoice = false
-                store.isQuickEntryPresented = true
+            Button(activeStore.tr("macos_menubar_quick_entry")) {
+                guard !activeStore.isLocked else { return }
+                activeStore.presentQuickEntryHUD(prefillTitle: "", prefillNotes: "", autoStartVoice: false, toggleIfOpen: true)
             }
             .keyboardShortcut("n", modifiers: [.command, .shift])
-            .disabled(isCommandBlocked)
+            .disabled(activeStore.isLocked)
 
-            Button(store.tr("shortcut_voice_capture_short")) {
-                guard !isCommandBlocked else { return }
-                store.quickEntryPrefillTitle = ""
-                store.quickEntryPrefillNotes = ""
-                store.quickEntryAutoStartVoice = true
-                store.isQuickEntryPresented = true
+            Button(activeStore.tr("shortcut_voice_capture_short")) {
+                guard !activeStore.isLocked else { return }
+                activeStore.presentQuickEntryHUD(prefillTitle: "", prefillNotes: "", autoStartVoice: true, toggleIfOpen: false)
             }
             .keyboardShortcut("v", modifiers: [.command, .shift, .control])
-            .disabled(isCommandBlocked)
+            .disabled(activeStore.isLocked)
+
+            Button(activeStore.tr("macos_new_window")) {
+                guard !activeStore.isLocked else { return }
+                activeStore.openInNewWindow()
+            }
+            .keyboardShortcut("n", modifiers: [.command, .option, .control])
+            .disabled(activeStore.isLocked)
 
             Divider()
 
-            Button(store.tr("entity_new_project")) {
+            Button(activeStore.tr("entity_new_project")) {
                 guard !isCommandBlocked else { return }
-                store.newProjectDefaultAreaId = nil
-                store.isNewProjectSheetPresented = true
+                activeStore.newProjectDefaultAreaId = nil
+                activeStore.isNewProjectSheetPresented = true
             }
             .keyboardShortcut("n", modifiers: [.command, .option])
             .disabled(isCommandBlocked)
 
-            Button(store.tr("v2_templates_title")) {
+            Button(activeStore.tr("v2_templates_title")) {
                 guard !isCommandBlocked else { return }
-                store.templatesInitialTab = .gallery
-                store.isTemplatesSheetPresented = true
+                activeStore.templatesInitialTab = .gallery
+                activeStore.isTemplatesSheetPresented = true
             }
             .disabled(isCommandBlocked)
 
-            Button(store.tr("v2_import_markdown_title")) {
+            Button(activeStore.tr("v2_import_markdown_title")) {
                 guard !isCommandBlocked else { return }
-                store.templatesInitialTab = .importOutline
-                store.isTemplatesSheetPresented = true
+                activeStore.templatesInitialTab = .importOutline
+                activeStore.isTemplatesSheetPresented = true
             }
             .disabled(isCommandBlocked)
 
-            Button(store.tr("v30_external_import_export_tab")) {
+            Button(activeStore.tr("v30_external_import_export_tab")) {
                 guard !isCommandBlocked else { return }
-                store.templatesInitialTab = .externalImportExport
-                store.isTemplatesSheetPresented = true
+                activeStore.templatesInitialTab = .externalImportExport
+                activeStore.isTemplatesSheetPresented = true
             }
             .disabled(isCommandBlocked)
 
-            if case .project(let selectedProjectId) = store.selectedDestination {
-                Menu(store.tr("v30_external_export_section")) {
-                    Button(store.tr("v30_export_asana_csv")) {
+            if case .project(let selectedProjectId) = activeStore.selectedDestination {
+                Menu(activeStore.tr("v30_external_export_section")) {
+                    Button(activeStore.tr("v30_export_asana_csv")) {
                         guard !isCommandBlocked else { return }
-                        store.exportProjectExternalInteractively(projectId: selectedProjectId, format: .asanaCsv)
+                        activeStore.exportProjectExternalInteractively(projectId: selectedProjectId, format: .asanaCsv)
                     }
-                    Button(store.tr("v30_export_asana_json")) {
+                    Button(activeStore.tr("v30_export_asana_json")) {
                         guard !isCommandBlocked else { return }
-                        store.exportProjectExternalInteractively(projectId: selectedProjectId, format: .asanaJson)
+                        activeStore.exportProjectExternalInteractively(projectId: selectedProjectId, format: .asanaJson)
                     }
                     Divider()
-                    Button(store.tr("v30_export_planner_xlsx")) {
+                    Button(activeStore.tr("v30_export_planner_xlsx")) {
                         guard !isCommandBlocked else { return }
-                        store.exportProjectExternalInteractively(projectId: selectedProjectId, format: .plannerXlsx)
+                        activeStore.exportProjectExternalInteractively(projectId: selectedProjectId, format: .plannerXlsx)
                     }
-                    Button(store.tr("v30_export_planner_csv")) {
+                    Button(activeStore.tr("v30_export_planner_csv")) {
                         guard !isCommandBlocked else { return }
-                        store.exportProjectExternalInteractively(projectId: selectedProjectId, format: .plannerCsv)
+                        activeStore.exportProjectExternalInteractively(projectId: selectedProjectId, format: .plannerCsv)
                     }
                 }
                 .disabled(isCommandBlocked)
             }
 
-            Button(store.tr("v2_save_as_template")) {
-                guard !isCommandBlocked, case .project(let pid) = store.selectedDestination else { return }
-                store.saveProjectAsTemplate(pid)
+            Button(activeStore.tr("v2_save_as_template")) {
+                guard !isCommandBlocked, case .project(let pid) = activeStore.selectedDestination else { return }
+                activeStore.saveProjectAsTemplate(pid)
             }
             .disabled(isCommandBlocked || {
-                if case .project = store.selectedDestination { return false }
+                if case .project = activeStore.selectedDestination { return false }
                 return true
             }())
 
-            Button(store.tr("entity_new_area")) {
+            Button(activeStore.tr("entity_new_area")) {
                 guard !isCommandBlocked else { return }
-                store.isNewAreaSheetPresented = true
+                activeStore.isNewAreaSheetPresented = true
             }
             .keyboardShortcut("n", modifiers: [.command, .control])
             .disabled(isCommandBlocked)
 
-            Button(store.tr("v30_perspective_new")) {
+            Button(activeStore.tr("v30_perspective_new")) {
                 guard !isCommandBlocked else { return }
-                store.editingPerspective = nil
-                store.isPerspectiveEditorPresented = true
+                activeStore.editingPerspective = nil
+                activeStore.isPerspectiveEditorPresented = true
             }
             .disabled(isCommandBlocked)
 
             Divider()
 
-            Button(store.tr("backup_create_button")) {
+            Button(activeStore.tr("backup_create_button")) {
                 guard !isCommandBlocked else { return }
-                store.exportBackupInteractively(password: nil)
+                activeStore.exportBackupInteractively(password: nil)
             }
             .keyboardShortcut("e", modifiers: [.command, .shift])
             .disabled(isCommandBlocked)
 
-            Button(store.tr("backup_restore_button")) {
+            Button(activeStore.tr("backup_restore_button")) {
                 guard !isCommandBlocked else { return }
-                store.importBackupInteractively()
+                activeStore.importBackupInteractively()
             }
             .keyboardShortcut("i", modifiers: [.command, .option, .shift])
             .disabled(isCommandBlocked)
         }
 
         CommandGroup(replacing: .undoRedo) {
-            Button(store.tr("action_undo")) {
+            Button(activeStore.tr("action_undo")) {
                 if let responder = NSApp.keyWindow?.firstResponder, responder is NSTextView {
                     if let undoManager = responder.undoManager, undoManager.canUndo {
                         undoManager.undo()
@@ -214,89 +222,89 @@ public struct ThingsCommandMenus: Commands {
                     }
                 }
                 guard !isCommandBlocked else { return }
-                store.performUndo()
+                activeStore.performUndo()
             }
             .keyboardShortcut("z", modifiers: [.command])
-            .disabled(isCommandBlocked || store.undoBanner == nil)
+            .disabled(isCommandBlocked || activeStore.undoBanner == nil)
         }
 
         CommandGroup(after: .pasteboard) {
-            Button(store.tr("multiselect_select_all")) {
+            Button(activeStore.tr("multiselect_select_all")) {
                 if let responder = NSApp.keyWindow?.firstResponder, responder is NSTextView {
                     responder.selectAll(nil)
                     return
                 }
                 guard !isCommandBlocked else { return }
-                store.selectAllVisibleTasks()
+                activeStore.selectAllVisibleTasks()
             }
             .keyboardShortcut("a", modifiers: [.command])
             .disabled(isCommandBlocked)
         }
 
-        CommandMenu(store.tr("macos_todo_menu")) {
-            Button(store.tr("action_complete")) {
+        CommandMenu(activeStore.tr("macos_todo_menu")) {
+            Button(activeStore.tr("action_complete")) {
                 guard !isCommandBlocked else { return }
-                store.toggleSelectedTasksCompletion()
+                activeStore.toggleSelectedTasksCompletion()
             }
             .keyboardShortcut(".", modifiers: [.command])
             .disabled(isCommandBlocked)
 
-            Button(store.tr(allPinTargetsPinned ? "v25_unpin_task" : "v25_pin_task")) {
+            Button(activeStore.tr(allPinTargetsPinned ? "v25_unpin_task" : "v25_pin_task")) {
                 guard !isShortcutBlocked() else { return }
-                store.togglePinForSelectedOrExpandedTasks()
+                activeStore.togglePinForSelectedOrExpandedTasks()
             }
             .keyboardShortcut("p", modifiers: [.command, .shift])
             .disabled(isCommandBlocked || pinTargetIds.isEmpty)
 
-            Button(store.tr(allTargetsMilestone ? "v30_remove_milestone" : "v30_mark_as_milestone")) {
+            Button(activeStore.tr(allTargetsMilestone ? "v30_remove_milestone" : "v30_mark_as_milestone")) {
                 guard !isShortcutBlocked() else { return }
-                store.toggleMilestoneForSelectedOrExpandedTasks()
+                activeStore.toggleMilestoneForSelectedOrExpandedTasks()
             }
             .disabled(isCommandBlocked || pinTargetIds.isEmpty)
 
-            Button(store.tr(allTargetsInProgress ? "v33_clear_in_progress" : "v33_mark_in_progress")) {
+            Button(activeStore.tr(allTargetsInProgress ? "v33_clear_in_progress" : "v33_mark_in_progress")) {
                 guard !isShortcutBlocked() else { return }
-                store.toggleInProgressForSelectedOrExpandedTasks()
+                activeStore.toggleInProgressForSelectedOrExpandedTasks()
             }
             .keyboardShortcut("i", modifiers: [.command, .shift])
             .disabled(isCommandBlocked || openInProgressTargetTasks.isEmpty)
 
-            Button(store.tr("action_duplicate_todo")) {
+            Button(activeStore.tr("action_duplicate_todo")) {
                 guard !isShortcutBlocked() else { return }
-                store.duplicateSelectedOrExpandedTask()
+                activeStore.duplicateSelectedOrExpandedTask()
             }
             .keyboardShortcut("d", modifiers: [.command])
             .disabled(isCommandBlocked)
 
-            Button(store.tr("action_copy_todo")) {
+            Button(activeStore.tr("action_copy_todo")) {
                 guard !isShortcutBlocked() else { return }
-                if store.selectedTaskIds.count > 1 {
-                    store.copySelectedTasksToPasteboard()
-                } else if let id = store.expandedTaskId ?? store.selectedTaskIds.first,
-                          let task = (store.allOpenTasks + store.logbookTasks).first(where: { $0.id == id }) {
-                    store.copyTaskToPasteboard(task)
+                if activeStore.selectedTaskIds.count > 1 {
+                    activeStore.copySelectedTasksToPasteboard()
+                } else if let id = activeStore.expandedTaskId ?? activeStore.selectedTaskIds.first,
+                          let task = (activeStore.allOpenTasks + activeStore.logbookTasks).first(where: { $0.id == id }) {
+                    activeStore.copyTaskToPasteboard(task)
                 }
             }
-            .disabled(isCommandBlocked || (store.expandedTaskId == nil && store.selectedTaskIds.isEmpty))
+            .disabled(isCommandBlocked || (activeStore.expandedTaskId == nil && activeStore.selectedTaskIds.isEmpty))
 
-            Button(store.tr("action_attach_file")) {
+            Button(activeStore.tr("action_attach_file")) {
                 guard !isCommandBlocked else { return }
-                store.flushModalDraftsIfNeeded()
-                if let id = store.expandedTaskId ?? store.selectedTaskIds.first {
-                    store.pickAndAttachFiles(taskId: id)
-                } else if case .project(let pid) = store.selectedDestination {
-                    store.pickAndAttachFiles(projectId: pid)
+                activeStore.flushModalDraftsIfNeeded()
+                if let id = activeStore.expandedTaskId ?? activeStore.selectedTaskIds.first {
+                    activeStore.pickAndAttachFiles(taskId: id)
+                } else if case .project(let pid) = activeStore.selectedDestination {
+                    activeStore.pickAndAttachFiles(projectId: pid)
                 }
             }
             .keyboardShortcut("a", modifiers: [.command, .shift])
             .disabled(isCommandBlocked)
 
-            Button(store.tr("action_focus_timer")) {
+            Button(activeStore.tr("action_focus_timer")) {
                 guard !isCommandBlocked else { return }
-                store.flushModalDraftsIfNeeded()
-                if let id = store.expandedTaskId ?? store.selectedTaskIds.first,
-                   let task = store.allOpenTasks.first(where: { $0.id == id }) {
-                    store.startFocusTimer(for: task)
+                activeStore.flushModalDraftsIfNeeded()
+                if let id = activeStore.expandedTaskId ?? activeStore.selectedTaskIds.first,
+                   let task = activeStore.allOpenTasks.first(where: { $0.id == id }) {
+                    activeStore.startFocusTimer(for: task)
                 }
             }
             .keyboardShortcut("f", modifiers: [.command, .option])
@@ -304,35 +312,35 @@ public struct ThingsCommandMenus: Commands {
 
             Divider()
 
-            Button(store.tr("view_today")) {
+            Button(activeStore.tr("view_today")) {
                 guard !isShortcutBlocked() else { return }
                 scheduleSelected(.today)
             }
             .keyboardShortcut("t", modifiers: [.command])
             .disabled(isCommandBlocked)
 
-            Button(store.tr("view_this_evening")) {
+            Button(activeStore.tr("view_this_evening")) {
                 guard !isShortcutBlocked() else { return }
                 scheduleSelected(.thisEvening)
             }
             .keyboardShortcut("e", modifiers: [.command])
             .disabled(isCommandBlocked)
 
-            Button(store.tr("view_someday")) {
+            Button(activeStore.tr("view_someday")) {
                 guard !isShortcutBlocked() else { return }
                 scheduleSelected(.someday)
             }
             .keyboardShortcut("o", modifiers: [.command])
             .disabled(isCommandBlocked)
 
-            let shortcutTags = store.tags.filter { ($0.shortcut?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false) }
+            let shortcutTags = activeStore.tags.filter { ($0.shortcut?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false) }
             if !shortcutTags.isEmpty {
                 Divider()
                 ForEach(shortcutTags) { tag in
                     if let firstChar = tag.shortcut?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().first {
                         Button("#\(tag.title)") {
                             guard !isShortcutBlocked() else { return }
-                            store.applyTagShortcut(String(firstChar))
+                            activeStore.applyTagShortcut(String(firstChar))
                         }
                         .keyboardShortcut(KeyEquivalent(firstChar), modifiers: [.control])
                         .disabled(isCommandBlocked)
@@ -342,151 +350,151 @@ public struct ThingsCommandMenus: Commands {
 
             Divider()
 
-            Button(store.tr("action_delete")) {
+            Button(activeStore.tr("action_delete")) {
                 if let responder = NSApp.keyWindow?.firstResponder, responder is NSTextView {
                     responder.doCommand(by: #selector(NSStandardKeyBindingResponding.deleteToBeginningOfLine(_:)))
                     return
                 }
                 guard !isCommandBlocked else { return }
-                store.deleteSelectedTasks()
+                activeStore.deleteSelectedTasks()
             }
             .keyboardShortcut(.delete, modifiers: [.command])
             .disabled(isCommandBlocked)
         }
 
-        CommandMenu(store.tr("macos_go_menu")) {
-            Button(store.tr("quick_find_title")) {
+        CommandMenu(activeStore.tr("macos_go_menu")) {
+            Button(activeStore.tr("quick_find_title")) {
                 guard !isCommandBlocked else { return }
-                store.isQuickFindPresented = true
+                activeStore.isQuickFindPresented = true
             }
             .keyboardShortcut("k", modifiers: [.command])
             .disabled(isCommandBlocked)
 
-            Button(store.tr("v2_weekly_review_title")) {
+            Button(activeStore.tr("v2_weekly_review_title")) {
                 guard !isCommandBlocked else { return }
-                store.isWeeklyReviewPresented = true
+                activeStore.isWeeklyReviewPresented = true
             }
             .keyboardShortcut("r", modifiers: [.command, .shift])
             .disabled(isCommandBlocked)
 
             Divider()
 
-            Button(store.tr("view_inbox")) {
+            Button(activeStore.tr("view_inbox")) {
                 guard !isCommandBlocked else { return }
-                store.selectedDestination = .smartView(.inbox)
+                activeStore.selectedDestination = .smartView(.inbox)
             }
             .keyboardShortcut("1", modifiers: [.command])
             .disabled(isCommandBlocked)
 
-            Button(store.tr("view_today")) {
+            Button(activeStore.tr("view_today")) {
                 guard !isCommandBlocked else { return }
-                store.selectedDestination = .smartView(.today)
+                activeStore.selectedDestination = .smartView(.today)
             }
             .keyboardShortcut("2", modifiers: [.command])
             .disabled(isCommandBlocked)
 
-            Button(store.tr("view_upcoming")) {
+            Button(activeStore.tr("view_upcoming")) {
                 guard !isCommandBlocked else { return }
-                store.selectedDestination = .smartView(.upcoming)
+                activeStore.selectedDestination = .smartView(.upcoming)
             }
             .keyboardShortcut("3", modifiers: [.command])
             .disabled(isCommandBlocked)
 
-            Button(store.tr("view_anytime")) {
+            Button(activeStore.tr("view_anytime")) {
                 guard !isCommandBlocked else { return }
-                store.selectedDestination = .smartView(.anytime)
+                activeStore.selectedDestination = .smartView(.anytime)
             }
             .keyboardShortcut("4", modifiers: [.command])
             .disabled(isCommandBlocked)
 
-            Button(store.tr("view_someday")) {
+            Button(activeStore.tr("view_someday")) {
                 guard !isCommandBlocked else { return }
-                store.selectedDestination = .smartView(.someday)
+                activeStore.selectedDestination = .smartView(.someday)
             }
             .keyboardShortcut("5", modifiers: [.command])
             .disabled(isCommandBlocked)
 
-            Button(store.tr("view_logbook")) {
+            Button(activeStore.tr("view_logbook")) {
                 guard !isCommandBlocked else { return }
-                store.selectedDestination = .smartView(.logbook)
+                activeStore.selectedDestination = .smartView(.logbook)
             }
             .keyboardShortcut("6", modifiers: [.command])
             .disabled(isCommandBlocked)
 
-            Button(store.tr("view_trash")) {
+            Button(activeStore.tr("view_trash")) {
                 guard !isCommandBlocked else { return }
-                store.selectedDestination = .smartView(.trash)
+                activeStore.selectedDestination = .smartView(.trash)
             }
             .keyboardShortcut("7", modifiers: [.command])
             .disabled(isCommandBlocked)
 
             Divider()
 
-            Button(store.tr("areas_manage_title")) {
+            Button(activeStore.tr("areas_manage_title")) {
                 guard !isCommandBlocked else { return }
-                store.isAreaManagerPresented = true
+                activeStore.isAreaManagerPresented = true
             }
             .disabled(isCommandBlocked)
 
-            Button(store.tr("tags_manage_title")) {
+            Button(activeStore.tr("tags_manage_title")) {
                 guard !isCommandBlocked else { return }
-                store.isTagManagerPresented = true
+                activeStore.isTagManagerPresented = true
             }
             .disabled(isCommandBlocked)
 
             Divider()
 
-            Button(store.tr("gemini_hub_title")) {
+            Button(activeStore.tr("gemini_hub_title")) {
                 guard !isCommandBlocked else { return }
-                store.geminiInitialTab = .brainDump
-                store.isGeminiSheetPresented = true
+                activeStore.geminiInitialTab = .brainDump
+                activeStore.isGeminiSheetPresented = true
             }
             .keyboardShortcut("g", modifiers: [.command])
             .disabled(isCommandBlocked)
 
-            Button(store.tr("sync_action_now")) {
+            Button(activeStore.tr("sync_action_now")) {
                 guard !isCommandBlocked else { return }
-                store.syncNow()
+                (activeStore.primaryStore ?? activeStore).syncNow()
             }
             .keyboardShortcut("r", modifiers: [.command, .option])
             .disabled(isCommandBlocked)
 
-            if case .project(let activeProjectId) = store.selectedDestination {
+            if case .project(let activeProjectId) = activeStore.selectedDestination {
                 Divider()
 
-                Button(store.tr("v30_project_mode_list")) {
+                Button(activeStore.tr("v30_project_mode_list")) {
                     guard !isCommandBlocked else { return }
-                    store.setProjectViewMode(activeProjectId, mode: .list)
+                    activeStore.setProjectViewMode(activeProjectId, mode: .list)
                 }
                 .keyboardShortcut("1", modifiers: [.command, .control])
                 .disabled(isCommandBlocked)
 
-                Button(store.tr("v30_project_mode_board")) {
+                Button(activeStore.tr("v30_project_mode_board")) {
                     guard !isCommandBlocked else { return }
-                    store.setProjectViewMode(activeProjectId, mode: .board)
+                    activeStore.setProjectViewMode(activeProjectId, mode: .board)
                 }
                 .keyboardShortcut("2", modifiers: [.command, .control])
                 .disabled(isCommandBlocked)
 
-                Button(store.tr("v30_project_mode_roadmap")) {
+                Button(activeStore.tr("v30_project_mode_roadmap")) {
                     guard !isCommandBlocked else { return }
-                    store.setProjectViewMode(activeProjectId, mode: .roadmap)
+                    activeStore.setProjectViewMode(activeProjectId, mode: .roadmap)
                 }
                 .keyboardShortcut("3", modifiers: [.command, .control])
                 .disabled(isCommandBlocked)
-            } else if case .area(let activeAreaId) = store.selectedDestination {
+            } else if case .area(let activeAreaId) = activeStore.selectedDestination {
                 Divider()
 
-                Button(store.tr("v30_project_mode_list")) {
+                Button(activeStore.tr("v30_project_mode_list")) {
                     guard !isCommandBlocked else { return }
-                    store.setAreaViewMode(activeAreaId, mode: .list)
+                    activeStore.setAreaViewMode(activeAreaId, mode: .list)
                 }
                 .keyboardShortcut("1", modifiers: [.command, .control])
                 .disabled(isCommandBlocked)
 
-                Button(store.tr("v31_area_portfolio_timeline")) {
+                Button(activeStore.tr("v31_area_portfolio_timeline")) {
                     guard !isCommandBlocked else { return }
-                    store.setAreaViewMode(activeAreaId, mode: .roadmap)
+                    activeStore.setAreaViewMode(activeAreaId, mode: .roadmap)
                 }
                 .keyboardShortcut("2", modifiers: [.command, .control])
                 .disabled(isCommandBlocked)
@@ -495,8 +503,8 @@ public struct ThingsCommandMenus: Commands {
     }
 
     private func scheduleSelected(_ preset: ScheduleState) {
-        store.flushModalDraftsIfNeeded()
-        let ids = !store.selectedTaskIds.isEmpty ? Array(store.selectedTaskIds) : (store.expandedTaskId.map { [$0] } ?? [])
-        store.scheduleTasks(ids, to: preset)
+        activeStore.flushModalDraftsIfNeeded()
+        let ids = !activeStore.selectedTaskIds.isEmpty ? Array(activeStore.selectedTaskIds) : (activeStore.expandedTaskId.map { [$0] } ?? [])
+        activeStore.scheduleTasks(ids, to: preset)
     }
 }

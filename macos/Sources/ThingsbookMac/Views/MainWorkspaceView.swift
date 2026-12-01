@@ -9,6 +9,7 @@ public enum MacMagicPlusCoordinateSpace {
 public struct MainWorkspaceView: View {
     @ObservedObject var store: ThingsbookStore
     @Environment(\.openSettings) private var openSettings
+    @Environment(\.openWindow) private var openWindow
 
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var geoDetailWidth: CGFloat = 0
@@ -320,13 +321,19 @@ public struct MainWorkspaceView: View {
             }
         )
         .preferredColorScheme(store.resolvedColorScheme)
+        .focusedSceneObject(store)
         .animation(.easeOut(duration: 0.12), value: store.isQuickFindPresented)
         .onAppear {
-            store.openSettingsWindowHandler = { openSettings() }
+            let rootStore = store.primaryStore ?? store
+            rootStore.openSettingsWindowHandler = { openSettings() }
+            rootStore.openSecondaryWindowHandler = { dest in
+                openWindow(id: "secondary-workspace", value: SecondaryWorkspaceWindowSeed(destination: dest))
+            }
+            store.openSecondaryWindowHandler = rootStore.openSecondaryWindowHandler
+            MacQuickEntryHUDController.shared.bind(to: rootStore)
             installTaskKeyboardMonitorIfNeeded()
         }
         .onDisappear {
-            store.openSettingsWindowHandler = nil
             removeTaskKeyboardMonitor()
         }
         .onChange(of: store.isTimelineFullScreen) { _, fullScreen in
@@ -353,9 +360,6 @@ public struct MainWorkspaceView: View {
         }
         .onChange(of: store.preferences.language) { _, newLang in
             NotificationReminderService.shared.configureCategories(lang: newLang)
-        }
-        .sheet(isPresented: $store.isQuickEntryPresented) {
-            QuickEntrySheetView(store: store)
         }
         .sheet(isPresented: $store.isGeminiSheetPresented) {
             GeminiAssistantSheet(store: store)

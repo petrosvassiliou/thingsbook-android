@@ -194,9 +194,42 @@ public final class ThingsSQLiteDatabase: @unchecked Sendable {
     private let dbPath: String
     private let baseSupportDirURL: URL
     private let ownsTempAttachmentsDir: Bool
+    private let observersLock = NSLock()
+    private var mutationObservers: [UUID: @Sendable () -> Void] = [:]
+    private var remoteSyncObservers: [UUID: @Sendable () -> Void] = [:]
     public var onMutation: (@Sendable () -> Void)?
     public var onRemoteSyncApplied: (@Sendable () -> Void)?
     public private(set) var lastRemoteAppliedCount: Int = 0
+
+    @discardableResult
+    public func addMutationObserver(_ observer: @escaping @Sendable () -> Void) -> UUID {
+        let id = UUID()
+        observersLock.lock()
+        mutationObservers[id] = observer
+        observersLock.unlock()
+        return id
+    }
+
+    public func removeMutationObserver(_ id: UUID) {
+        observersLock.lock()
+        mutationObservers.removeValue(forKey: id)
+        observersLock.unlock()
+    }
+
+    @discardableResult
+    public func addRemoteSyncObserver(_ observer: @escaping @Sendable () -> Void) -> UUID {
+        let id = UUID()
+        observersLock.lock()
+        remoteSyncObservers[id] = observer
+        observersLock.unlock()
+        return id
+    }
+
+    public func removeRemoteSyncObserver(_ id: UUID) {
+        observersLock.lock()
+        remoteSyncObservers.removeValue(forKey: id)
+        observersLock.unlock()
+    }
 
     public static func defaultDatabaseURL() -> URL {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -585,6 +618,26 @@ public final class ThingsSQLiteDatabase: @unchecked Sendable {
 
     private func notifyMutation() {
         onMutation?()
+        observersLock.lock()
+        let extra = Array(mutationObservers.values)
+        observersLock.unlock()
+        for handler in extra {
+            handler()
+        }
+    }
+
+    private func notifyRemoteSyncApplied() {
+        observersLock.lock()
+        let extra = Array(remoteSyncObservers.values)
+        observersLock.unlock()
+        if onRemoteSyncApplied != nil || !extra.isEmpty {
+            onRemoteSyncApplied?()
+            for handler in extra {
+                handler()
+            }
+        } else {
+            notifyMutation()
+        }
     }
 
     private func encodeStringArray(_ items: [String]) -> String {
@@ -1016,11 +1069,7 @@ public final class ThingsSQLiteDatabase: @unchecked Sendable {
         if dedupedCount > 0 {
             notifyMutation()
         } else if promotedCount > 0 {
-            if let onRemoteSyncApplied {
-                onRemoteSyncApplied()
-            } else {
-                notifyMutation()
-            }
+            notifyRemoteSyncApplied()
         }
         return promotedCount + dedupedCount
     }
@@ -5964,11 +6013,7 @@ public final class ThingsSQLiteDatabase: @unchecked Sendable {
         if didDeduplicate {
             notifyMutation()
         } else if appliedCount > 0 {
-            if let onRemoteSyncApplied {
-                onRemoteSyncApplied()
-            } else {
-                notifyMutation()
-            }
+            notifyRemoteSyncApplied()
         }
         return clampedMax
     }

@@ -38,7 +38,10 @@ MACOS_EXTRA_STRINGS = {
         "macos_calendar_enable_desc": "Display read-only events from selected macOS Calendar accounts (iCloud, Google, Exchange) in Today and Upcoming (off by default).",
         "macos_calendar_refresh": "Refresh Calendars",
         "macos_service_save_title": "Save to Thingsbook",
-        "macos_quick_entry_shortcut_hint": "Tip: Use ⌘N for a new To-Do, ⇧⌘N for Quick Entry, or click the Thingsbook icon in your macOS Menu Bar anytime.",
+        "macos_quick_entry_shortcut_hint": "Tip: Press ⌃⌥Space from any app for Global Quick Entry, ⌘N for a new To-Do, or use the Thingsbook Menu Bar icon.",
+        "macos_new_window": "New Window",
+        "macos_open_in_new_window": "Open in New Window",
+        "macos_global_quick_entry": "Global Quick Entry",
         "macos_copy_suffix": "Copy",
         "macos_instant_sync_btn": "Instant Email Sync",
         "macos_view_menu": "View",
@@ -199,6 +202,9 @@ MACOS_EXTRA_STRINGS = {
         "macos_tooltip_zoom_in": "Vergrößern",
         "macos_tooltip_zoom_out": "Verkleinern",
         "macos_tooltip_zoom_reset": "Zoom zurücksetzen (100 %)",
+        "macos_new_window": "Neues Fenster",
+        "macos_open_in_new_window": "In neuem Fenster öffnen",
+        "macos_global_quick_entry": "Globale Schnelleingabe",
     },
     "fr": {
         "macos_menubar_quick_entry": "Saisie rapide…",
@@ -286,6 +292,9 @@ MACOS_EXTRA_STRINGS = {
         "macos_tooltip_zoom_in": "Zoom avant",
         "macos_tooltip_zoom_out": "Zoom arrière",
         "macos_tooltip_zoom_reset": "Réinitialiser le zoom (100 %)",
+        "macos_new_window": "Nouvelle fenêtre",
+        "macos_open_in_new_window": "Ouvrir dans une nouvelle fenêtre",
+        "macos_global_quick_entry": "Saisie rapide globale",
     },
     "it": {
         "macos_menubar_quick_entry": "Inserimento rapido…",
@@ -373,6 +382,9 @@ MACOS_EXTRA_STRINGS = {
         "macos_tooltip_zoom_in": "Ingrandisci",
         "macos_tooltip_zoom_out": "Riduci",
         "macos_tooltip_zoom_reset": "Reimposta zoom (100%)",
+        "macos_new_window": "Nuova finestra",
+        "macos_open_in_new_window": "Apri in una nuova finestra",
+        "macos_global_quick_entry": "Inserimento rapido globale",
     },
     "es": {
         "macos_menubar_quick_entry": "Entrada rápida…",
@@ -460,6 +472,9 @@ MACOS_EXTRA_STRINGS = {
         "macos_tooltip_zoom_in": "Acercar",
         "macos_tooltip_zoom_out": "Alejar",
         "macos_tooltip_zoom_reset": "Restablecer zoom (100 %)",
+        "macos_new_window": "Nueva ventana",
+        "macos_open_in_new_window": "Abrir en una ventana nueva",
+        "macos_global_quick_entry": "Entrada rápida global",
     },
 }
 

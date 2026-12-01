@@ -249,6 +249,18 @@ public struct QuickFindOverlay: View {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
                     store.isWeeklyReviewPresented = true
                 }
+            },
+            PaletteCommandItem(
+                id: "cmd:new_window",
+                title: store.tr("macos_new_window"),
+                icon: "macwindow.badge.plus",
+                tint: ThingsMacPalette.accentBlue,
+                shortcut: "⌃⌥⌘N"
+            ) {
+                dismiss()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
+                    store.openInNewWindow()
+                }
             }
         ]
 

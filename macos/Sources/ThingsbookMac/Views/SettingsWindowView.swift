@@ -278,7 +278,9 @@ public struct SettingsWindowView: View {
 
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)], spacing: 7) {
                         shortcutRow(title: store.tr("entity_new_todo"), keys: "⌘N")
+                        shortcutRow(title: store.tr("macos_global_quick_entry"), keys: "⌃⌥Space")
                         shortcutRow(title: store.tr("macos_menubar_quick_entry"), keys: "⇧⌘N")
+                        shortcutRow(title: store.tr("macos_new_window"), keys: "⌃⌥⌘N")
                         shortcutRow(title: store.tr("entity_new_project"), keys: "⌥⌘N")
                         shortcutRow(title: store.tr("entity_new_area"), keys: "⌃⌘N")
                         shortcutRow(title: store.tr("action_complete"), keys: "⌘.")

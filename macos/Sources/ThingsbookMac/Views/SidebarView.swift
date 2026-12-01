@@ -360,6 +360,13 @@ public struct SidebarView: View {
         .thingsDropTarget(cornerRadius: 13) { payloads in
             store.dropTasks(payloads, onto: dest)
         }
+        .contextMenu {
+            Button {
+                store.openInNewWindow(dest)
+            } label: {
+                Label(store.tr("macos_open_in_new_window"), systemImage: "macwindow.badge.plus")
+            }
+        }
     }
 
     private func slimMiniCard(_ view: SmartView, count: Int) -> some View {
@@ -428,6 +435,13 @@ public struct SidebarView: View {
         .thingsTooltip("\(store.tr(view.titleKey)) (\(smartViewShortcut(for: view)))")
         .thingsDropTarget(cornerRadius: 12) { payloads in
             store.dropTasks(payloads, onto: dest)
+        }
+        .contextMenu {
+            Button {
+                store.openInNewWindow(dest)
+            } label: {
+                Label(store.tr("macos_open_in_new_window"), systemImage: "macwindow.badge.plus")
+            }
         }
     }
 
@@ -628,6 +642,12 @@ public struct SidebarView: View {
                 store.dropTasks(payloads, onto: dest)
             }
             .contextMenu {
+                Button {
+                    store.openInNewWindow(dest)
+                } label: {
+                    Label(store.tr("macos_open_in_new_window"), systemImage: "macwindow.badge.plus")
+                }
+                Divider()
                 Button(store.tr("entity_new_project")) {
                     store.newProjectDefaultAreaId = area.id
                     store.isNewProjectSheetPresented = true
@@ -744,6 +764,12 @@ public struct SidebarView: View {
             store.dropTasks(payloads, onto: dest)
         }
         .contextMenu {
+            Button {
+                store.openInNewWindow(dest)
+            } label: {
+                Label(store.tr("macos_open_in_new_window"), systemImage: "macwindow.badge.plus")
+            }
+            Divider()
             Button(store.tr("project_edit_title")) {
                 store.editingProject = proj
             }
@@ -945,6 +971,12 @@ public struct SidebarView: View {
         }
         .thingsTooltip(perspective.title)
         .contextMenu {
+            Button {
+                store.openInNewWindow(dest)
+            } label: {
+                Label(store.tr("macos_open_in_new_window"), systemImage: "macwindow.badge.plus")
+            }
+            Divider()
             Button(store.tr("v30_perspective_edit")) {
                 store.editingPerspective = perspective
                 store.isPerspectiveEditorPresented = true

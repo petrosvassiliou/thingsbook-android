@@ -1,11 +1,15 @@
 import SwiftUI
 import AppKit
+import Combine
+import Carbon.HIToolbox
 import ThingsbookCore
 
 public struct QuickEntrySheetView: View {
     @ObservedObject var store: ThingsbookStore
     public var isMenuBarPopover: Bool = false
+    public var isFloatingHUD: Bool = false
     public var onSaved: (() -> Void)? = nil
+    public var onDismissed: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openWindow) private var openWindow
 
@@ -19,10 +23,18 @@ public struct QuickEntrySheetView: View {
     @State private var menuBarTab: String = "today"
     @FocusState private var titleFocused: Bool
 
-    public init(store: ThingsbookStore, isMenuBarPopover: Bool = false, onSaved: (() -> Void)? = nil) {
+    public init(
+        store: ThingsbookStore,
+        isMenuBarPopover: Bool = false,
+        isFloatingHUD: Bool = false,
+        onSaved: (() -> Void)? = nil,
+        onDismissed: (() -> Void)? = nil
+    ) {
         self.store = store
         self.isMenuBarPopover = isMenuBarPopover
+        self.isFloatingHUD = isFloatingHUD
         self.onSaved = onSaved
+        self.onDismissed = onDismissed
     }
 
     private var activeProjects: [Project] {
@@ -85,7 +97,22 @@ public struct QuickEntrySheetView: View {
                         Capsule(style: .continuous)
                             .fill(ThingsMacPalette.accentBlue.opacity(0.13))
                     )
+                } else if isFloatingHUD {
+                    Text("⌃⌥Space")
+                        .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 7.5)
+                        .padding(.vertical, 3)
+                        .background(
+                            Capsule(style: .continuous)
+                                .fill(Color.primary.opacity(0.06))
+                        )
+                        .fixedSize(horizontal: true, vertical: false)
                 }
+            }
+
+            if isMenuBarPopover, let focus = store.focusTimer {
+                menuBarActiveFocusCard(focus)
             }
 
             // Title input + 1-Tap Voice Dictation Button
@@ -244,39 +271,188 @@ public struct QuickEntrySheetView: View {
             footerActionRow
         }
         .padding(16)
-        .frame(width: isMenuBarPopover ? 452 : 460)
-        .onAppear {
-            if !isMenuBarPopover {
-                title = store.quickEntryPrefillTitle
-                notes = store.quickEntryPrefillNotes
-                switch store.selectedDestination {
-                case .project(let pid) where activeProjects.contains(where: { $0.id == pid }):
-                    selectedDestKey = "proj:\(pid)"
-                case .area(let aid) where store.areas.contains(where: { $0.id == aid }):
-                    selectedDestKey = "area:\(aid)"
-                case .smartView(.today):
-                    selectedDestKey = "today"
-                case .smartView(.anytime):
-                    selectedDestKey = "anytime"
-                case .smartView(.someday):
-                    selectedDestKey = "someday"
-                default:
-                    selectedDestKey = "inbox"
+        .frame(width: isMenuBarPopover ? 452 : 472)
+        .background {
+            if isFloatingHUD {
+                ZStack {
+                    MacVisualEffectBackground(material: .popover, blendingMode: .behindWindow, isEmphasized: true)
+                    ThingsMacPalette.cardSurface.opacity(0.88)
                 }
-                if store.quickEntryAutoStartVoice {
-                    store.quickEntryAutoStartVoice = false
-                    toggleDictation()
-                }
-            } else if let savedProj = store.preferences.menuBarSelectedProjectId,
-                      activeProjects.contains(where: { $0.id == savedProj }) {
-                menuBarTab = "project"
-                selectedDestKey = "proj:\(savedProj)"
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
             }
+        }
+        .overlay {
+            if isFloatingHUD {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.9)
+                    .allowsHitTesting(false)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: isFloatingHUD ? 18 : 0, style: .continuous))
+        .onExitCommand {
+            if !isMenuBarPopover {
+                dismissQuickEntry()
+            }
+        }
+        .onAppear {
+            syncPrefillAndContext()
             titleFocused = true
+        }
+        .onChange(of: store.isQuickEntryPresented) { _, presented in
+            if presented && !isMenuBarPopover {
+                syncPrefillAndContext()
+                DispatchQueue.main.async {
+                    titleFocused = true
+                }
+            }
         }
         .onDisappear {
             voiceController.stopRecording()
         }
+    }
+
+    private func syncPrefillAndContext() {
+        if !isMenuBarPopover {
+            title = store.quickEntryPrefillTitle
+            notes = store.quickEntryPrefillNotes
+            switch store.selectedDestination {
+            case .project(let pid) where activeProjects.contains(where: { $0.id == pid }):
+                selectedDestKey = "proj:\(pid)"
+            case .area(let aid) where store.areas.contains(where: { $0.id == aid }):
+                selectedDestKey = "area:\(aid)"
+            case .smartView(.today):
+                selectedDestKey = "today"
+            case .smartView(.anytime):
+                selectedDestKey = "anytime"
+            case .smartView(.someday):
+                selectedDestKey = "someday"
+            default:
+                selectedDestKey = "inbox"
+            }
+            if store.quickEntryAutoStartVoice {
+                store.quickEntryAutoStartVoice = false
+                if !voiceController.isRecording {
+                    toggleDictation()
+                }
+            }
+        } else if let savedProj = store.preferences.menuBarSelectedProjectId,
+                  activeProjects.contains(where: { $0.id == savedProj }) {
+            menuBarTab = "project"
+            selectedDestKey = "proj:\(savedProj)"
+        }
+    }
+
+    private func dismissQuickEntry() {
+        voiceController.stopRecording()
+        store.quickEntryPrefillTitle = ""
+        store.quickEntryPrefillNotes = ""
+        store.quickEntryAutoStartVoice = false
+        if isFloatingHUD {
+            store.isQuickEntryPresented = false
+            onDismissed?()
+        } else {
+            onDismissed?()
+            dismiss()
+        }
+    }
+
+    private func menuBarActiveFocusCard(_ focus: FocusTimerState) -> some View {
+        let tint = focus.isBreakMode ? ThingsMacPalette.anytimeTeal : ThingsMacPalette.accentBlue
+        let total = max(1, focus.totalSeconds)
+        let elapsedRatio = min(1.0, max(0.0, Double(total - focus.remainingSeconds) / Double(total)))
+        let pauseLabel = focus.isPaused ? store.tr("focus_timer_resume") : store.tr("focus_timer_pause")
+
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: focus.isBreakMode ? "cup.and.saucer.fill" : "timer")
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(tint)
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(store.tr(focus.isBreakMode ? "v32_zen_break_active" : "focus_timer_active_label").uppercased())
+                        .font(.system(size: 9.5, weight: .bold))
+                        .foregroundStyle(tint)
+                        .lineLimit(1)
+                    Text(focus.taskTitle)
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Spacer(minLength: 6)
+
+                Text(focus.formattedCountdown)
+                    .font(.system(size: 15, weight: .bold, design: .monospaced))
+                    .monospacedDigit()
+                    .foregroundStyle(tint)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+
+            ProgressView(value: elapsedRatio)
+                .progressViewStyle(.linear)
+                .tint(tint)
+
+            HStack(spacing: 6) {
+                Button {
+                    store.toggleFocusTimerPause()
+                } label: {
+                    Label(pauseLabel, systemImage: focus.isPaused ? "play.fill" : "pause.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                        .lineLimit(1)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .fixedSize(horizontal: true, vertical: false)
+
+                Button(store.tr("focus_timer_plus_5m")) {
+                    store.addFiveMinutesToFocusTimer()
+                }
+                .font(.system(size: 11, weight: .semibold))
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .fixedSize(horizontal: true, vertical: false)
+
+                if !focus.isBreakMode {
+                    Button {
+                        if let task = store.allOpenTasks.first(where: { $0.id == focus.taskId }) {
+                            store.toggleTaskCompletion(task)
+                        }
+                        store.stopFocusTimer()
+                    } label: {
+                        Label(store.tr("action_complete"), systemImage: "checkmark")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(ThingsMacPalette.logbookGreen)
+                            .lineLimit(1)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .fixedSize(horizontal: true, vertical: false)
+                }
+
+                Spacer(minLength: 0)
+
+                Button {
+                    store.stopFocusTimer()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10.5, weight: .bold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 22, height: 22)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .thingsTooltip(store.tr("action_cancel"))
+            }
+        }
+        .padding(10)
+        .background(
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .fill(tint.opacity(0.09))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .strokeBorder(tint.opacity(0.24), lineWidth: 0.85)
+                )
+        )
     }
 
     private var destinationPicker: some View {
@@ -307,8 +483,7 @@ public struct QuickEntrySheetView: View {
         if !isMenuBarPopover {
             HStack(spacing: 8) {
                 Button(store.tr("action_cancel")) {
-                    voiceController.stopRecording()
-                    dismiss()
+                    dismissQuickEntry()
                 }
                 .fixedSize(horizontal: true, vertical: false)
 
@@ -579,7 +754,7 @@ public struct QuickEntrySheetView: View {
                     store.quickEntryPrefillNotes = ""
                     onSaved?()
                     if !isMenuBarPopover {
-                        dismiss()
+                        dismissQuickEntry()
                     }
                 }
             }
@@ -622,7 +797,267 @@ public struct QuickEntrySheetView: View {
         store.quickEntryPrefillNotes = ""
         onSaved?()
         if !isMenuBarPopover {
-            dismiss()
+            dismissQuickEntry()
+        }
+    }
+}
+
+// MARK: - Group 3: Spotlight-Style Floating Global Quick Entry HUD (NSPanel + Carbon RegisterEventHotKey)
+
+public final class ThingsQuickEntryFloatingPanel: NSPanel {
+    public var onCancelRequested: (() -> Void)?
+
+    public init(contentRect: NSRect) {
+        super.init(
+            contentRect: contentRect,
+            styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        isFloatingPanel = true
+        level = .floating
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
+        titleVisibility = .hidden
+        titlebarAppearsTransparent = true
+        isMovableByWindowBackground = true
+        backgroundColor = .clear
+        isOpaque = false
+        hasShadow = true
+        hidesOnDeactivate = false
+        animationBehavior = .utilityWindow
+        standardWindowButton(.closeButton)?.isHidden = true
+        standardWindowButton(.miniaturizeButton)?.isHidden = true
+        standardWindowButton(.zoomButton)?.isHidden = true
+    }
+
+    override public var canBecomeKey: Bool { true }
+    override public var canBecomeMain: Bool { false }
+
+    override public func cancelOperation(_ sender: Any?) {
+        onCancelRequested?()
+    }
+}
+
+@MainActor
+public final class MacQuickEntryHUDController {
+    public static let shared = MacQuickEntryHUDController()
+
+    private static let hotKeySignature: OSType = 0x5442_5145 // 'TBQE'
+    private static let quickEntryHotKeyID: UInt32 = 1
+    private static let voiceQuickEntryHotKeyID: UInt32 = 2
+
+    private weak var store: ThingsbookStore?
+    private var panel: ThingsQuickEntryFloatingPanel?
+    private var presentationCancellable: AnyCancellable?
+    private var lockCancellable: AnyCancellable?
+    private var resignKeyObserver: NSObjectProtocol?
+    private var hotKeyEventHandlerRef: EventHandlerRef?
+    private var quickEntryHotKeyRef: EventHotKeyRef?
+    private var voiceQuickEntryHotKeyRef: EventHotKeyRef?
+
+    private init() {}
+
+    public func bind(to primaryStore: ThingsbookStore) {
+        guard store !== primaryStore else { return }
+        store = primaryStore
+        installGlobalHotKeysIfNeeded()
+
+        presentationCancellable = primaryStore.$isQuickEntryPresented
+            .removeDuplicates()
+            .sink { [weak self] presented in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    if presented {
+                        self.showHUD()
+                    } else {
+                        self.hideHUD()
+                    }
+                }
+            }
+
+        lockCancellable = primaryStore.$isLocked
+            .removeDuplicates()
+            .sink { [weak self] locked in
+                if locked {
+                    Task { @MainActor [weak self] in
+                        self?.store?.isQuickEntryPresented = false
+                        self?.hideHUD()
+                    }
+                }
+            }
+    }
+
+    public func showHUD() {
+        guard let store, !store.isLocked else { return }
+        let hudPanel = ensurePanel(for: store)
+
+        if let hostView = hudPanel.contentView {
+            hostView.layoutSubtreeIfNeeded()
+            let fitting = hostView.fittingSize
+            if fitting.width > 200 && fitting.height > 120 {
+                hudPanel.setContentSize(fitting)
+            }
+        }
+
+        let mouseLoc = NSEvent.mouseLocation
+        let activeScreen = NSScreen.screens.first(where: { NSMouseInRect(mouseLoc, $0.frame, false) })
+            ?? NSScreen.main
+            ?? NSScreen.screens.first
+
+        if let screen = activeScreen {
+            let visible = screen.visibleFrame
+            let size = hudPanel.frame.size
+            let originX = round(visible.midX - size.width / 2.0)
+            let originY = round(visible.minY + visible.height * 0.60 - size.height / 2.0)
+            let clampedY = min(max(visible.minY + 28, originY), visible.maxY - size.height - 24)
+            hudPanel.setFrameOrigin(NSPoint(x: originX, y: clampedY))
+        }
+
+        hudPanel.alphaValue = 1.0
+        hudPanel.orderFrontRegardless()
+        hudPanel.makeKey()
+    }
+
+    public func hideHUD() {
+        guard let panel, panel.isVisible else { return }
+        panel.orderOut(nil)
+    }
+
+    private func ensurePanel(for store: ThingsbookStore) -> ThingsQuickEntryFloatingPanel {
+        if let existing = panel {
+            return existing
+        }
+
+        let initialRect = NSRect(x: 0, y: 0, width: 472, height: 300)
+        let created = ThingsQuickEntryFloatingPanel(contentRect: initialRect)
+        created.onCancelRequested = { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.store?.isQuickEntryPresented = false
+                self?.hideHUD()
+            }
+        }
+
+        let rootView = QuickEntrySheetView(
+            store: store,
+            isMenuBarPopover: false,
+            isFloatingHUD: true,
+            onSaved: { [weak self] in
+                self?.store?.isQuickEntryPresented = false
+                self?.hideHUD()
+            },
+            onDismissed: { [weak self] in
+                self?.store?.isQuickEntryPresented = false
+                self?.hideHUD()
+            }
+        )
+        .preferredColorScheme(store.resolvedColorScheme)
+
+        let hosting = NSHostingView(rootView: rootView)
+        hosting.translatesAutoresizingMaskIntoConstraints = false
+        created.contentView = hosting
+
+        resignKeyObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didResignKeyNotification,
+            object: created,
+            queue: .main
+        ) { [weak self, weak created] _ in
+            MainActor.assumeIsolated {
+                guard let self, let created, created.isVisible else { return }
+                // Keep HUD open while interacting with attached DatePicker / Picker popovers or menus
+                if let childWins = created.childWindows, !childWins.isEmpty {
+                    return
+                }
+                if let keyWin = NSApp.keyWindow {
+                    let cls = NSStringFromClass(type(of: keyWin))
+                    if cls.contains("Popover") || cls.contains("Menu") || keyWin.parent === created {
+                        return
+                    }
+                }
+                self.store?.isQuickEntryPresented = false
+                self.hideHUD()
+            }
+        }
+
+        panel = created
+        return created
+    }
+
+    private func installGlobalHotKeysIfNeeded() {
+        guard hotKeyEventHandlerRef == nil else { return }
+
+        var eventType = EventTypeSpec(
+            eventClass: OSType(kEventClassKeyboard),
+            eventKind: UInt32(kEventHotKeyPressed)
+        )
+
+        let callback: EventHandlerUPP = { _, eventRef, _ in
+            guard let eventRef else { return noErr }
+            var hotKeyID = EventHotKeyID()
+            let status = GetEventParameter(
+                eventRef,
+                EventParamName(kEventParamDirectObject),
+                EventParamType(typeEventHotKeyID),
+                nil,
+                MemoryLayout<EventHotKeyID>.size,
+                nil,
+                &hotKeyID
+            )
+            guard status == noErr, hotKeyID.signature == MacQuickEntryHUDController.hotKeySignature else {
+                return noErr
+            }
+            let pressedID = hotKeyID.id
+            Task { @MainActor in
+                MacQuickEntryHUDController.shared.handleGlobalHotKeyPressed(id: pressedID)
+            }
+            return noErr
+        }
+
+        var handlerRef: EventHandlerRef?
+        let installStatus = InstallEventHandler(
+            GetApplicationEventTarget(),
+            callback,
+            1,
+            &eventType,
+            nil,
+            &handlerRef
+        )
+        if installStatus == noErr {
+            hotKeyEventHandlerRef = handlerRef
+        }
+
+        // ⌃⌥Space -> Toggle Floating Global Quick Entry HUD
+        let qeHotKeyID = EventHotKeyID(signature: Self.hotKeySignature, id: Self.quickEntryHotKeyID)
+        var qeRef: EventHotKeyRef?
+        RegisterEventHotKey(
+            UInt32(kVK_Space),
+            UInt32(controlKey | optionKey),
+            qeHotKeyID,
+            GetApplicationEventTarget(),
+            0,
+            &qeRef
+        )
+        quickEntryHotKeyRef = qeRef
+
+        // ⌃⌥⇧Space -> Open Floating Global Quick Entry HUD with Voice Dictation
+        let voiceHotKeyID = EventHotKeyID(signature: Self.hotKeySignature, id: Self.voiceQuickEntryHotKeyID)
+        var voiceRef: EventHotKeyRef?
+        RegisterEventHotKey(
+            UInt32(kVK_Space),
+            UInt32(controlKey | optionKey | shiftKey),
+            voiceHotKeyID,
+            GetApplicationEventTarget(),
+            0,
+            &voiceRef
+        )
+        voiceQuickEntryHotKeyRef = voiceRef
+    }
+
+    private func handleGlobalHotKeyPressed(id: UInt32) {
+        guard let store, !store.isLocked else { return }
+        if id == Self.voiceQuickEntryHotKeyID {
+            store.presentQuickEntryHUD(autoStartVoice: true, toggleIfOpen: false)
+        } else {
+            store.presentQuickEntryHUD(autoStartVoice: false, toggleIfOpen: true)
         }
     }
 }

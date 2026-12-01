@@ -409,12 +409,12 @@ final class ThingsbookCoreTests: XCTestCase {
     // MARK: - 7. v2.0.0-beta.11 AppUpdateService Beta Channel, Stable Isolation & Version Bump
 
     func testAppUpdateServiceSemanticVersioningAndBetaIsolationV181() {
-        XCTAssertEqual(AppUpdateService.currentVersion, "3.4.1")
-        XCTAssertEqual(AppUpdateService.displayVersion, "3.4.1")
-        XCTAssertEqual(AppUpdateService.currentBuildNumber, 134)
+        XCTAssertEqual(AppUpdateService.currentVersion, "3.5.0")
+        XCTAssertEqual(AppUpdateService.displayVersion, "3.5.0")
+        XCTAssertEqual(AppUpdateService.currentBuildNumber, 135)
         XCTAssertFalse(AppUpdateService.currentVersionIsPrerelease)
-        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.4.1", current: "3.4.0"))
-        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.4.1", current: "3.3.11"))
+        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.5.0", current: "3.4.1"))
+        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.5.0", current: "3.4.0"))
         XCTAssertFalse(AppUpdateService.resolveEffectiveIncludeBeta(requested: false))
         XCTAssertTrue(AppUpdateService.resolveEffectiveIncludeBeta(requested: true))
         XCTAssertFalse(AppUpdateService.isSemanticNewer(remote: "3.0.0-beta.19", current: "2.5.0", includeBeta: false))
@@ -7620,10 +7620,94 @@ final class ThingsbookCoreTests: XCTestCase {
             contentsOf: macosRoot.appendingPathComponent("Sources/ThingsbookMac/ThingsbookMacApp.swift"),
             encoding: .utf8
         )
-        XCTAssertTrue(quickEntrySource.contains(".frame(width: isMenuBarPopover ? 452 : 460)"))
+        XCTAssertTrue(quickEntrySource.contains(".frame(width: isMenuBarPopover ? 452 : 472)"))
         XCTAssertTrue(quickEntrySource.contains("private var footerActionRow: some View"))
         XCTAssertTrue(quickEntrySource.contains("private var menuBarQuitButton: some View"))
         XCTAssertTrue(quickEntrySource.contains(".fixedSize(horizontal: true, vertical: false)"))
         XCTAssertTrue(macAppSource.contains(".frame(width: 368)"))
+    }
+
+    func testV350MacNativeGroup3DesktopCapabilitiesContracts() throws {
+        let macosRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+
+        let dbSource = try String(
+            contentsOf: macosRoot.appendingPathComponent("Sources/ThingsbookCore/Database/ThingsSQLiteDatabase.swift"),
+            encoding: .utf8
+        )
+        let storeSource = try String(
+            contentsOf: macosRoot.appendingPathComponent("Sources/ThingsbookMac/State/ThingsbookStore.swift"),
+            encoding: .utf8
+        )
+        let quickEntrySource = try String(
+            contentsOf: macosRoot.appendingPathComponent("Sources/ThingsbookMac/Views/QuickEntrySheetView.swift"),
+            encoding: .utf8
+        )
+        let macAppSource = try String(
+            contentsOf: macosRoot.appendingPathComponent("Sources/ThingsbookMac/ThingsbookMacApp.swift"),
+            encoding: .utf8
+        )
+        let mainWorkspaceSource = try String(
+            contentsOf: macosRoot.appendingPathComponent("Sources/ThingsbookMac/Views/MainWorkspaceView.swift"),
+            encoding: .utf8
+        )
+        let menusSource = try String(
+            contentsOf: macosRoot.appendingPathComponent("Sources/ThingsbookMac/Menus/ThingsCommandMenus.swift"),
+            encoding: .utf8
+        )
+        let sidebarSource = try String(
+            contentsOf: macosRoot.appendingPathComponent("Sources/ThingsbookMac/Views/SidebarView.swift"),
+            encoding: .utf8
+        )
+
+        // 1. Multicast SQLite observers for real-time cross-window synchronization
+        let db = try ThingsSQLiteDatabase(path: ":memory:")
+        var extraObserverCallCount = 0
+        let obsId = db.addMutationObserver {
+            extraObserverCallCount += 1
+        }
+        _ = try db.createTask(title: "Multi-window observer check", scheduleState: .inbox)
+        XCTAssertGreaterThanOrEqual(extraObserverCallCount, 1)
+        let countBeforeRemove = extraObserverCallCount
+        db.removeMutationObserver(obsId)
+        _ = try db.createTask(title: "After observer removal", scheduleState: .inbox)
+        XCTAssertEqual(extraObserverCallCount, countBeforeRemove)
+        XCTAssertTrue(dbSource.contains("public func addMutationObserver("))
+        XCTAssertTrue(dbSource.contains("public func addRemoteSyncObserver("))
+
+        // 2. Floating Spotlight-Style Global Quick Entry HUD (NSPanel + Carbon RegisterEventHotKey ⌃⌥Space)
+        XCTAssertTrue(quickEntrySource.contains("public final class ThingsQuickEntryFloatingPanel: NSPanel"))
+        XCTAssertTrue(quickEntrySource.contains("public final class MacQuickEntryHUDController"))
+        XCTAssertTrue(quickEntrySource.contains(".nonactivatingPanel"))
+        XCTAssertTrue(quickEntrySource.contains(".canJoinAllSpaces"))
+        XCTAssertTrue(quickEntrySource.contains(".fullScreenAuxiliary"))
+        XCTAssertTrue(quickEntrySource.contains("RegisterEventHotKey("))
+        XCTAssertFalse(
+            mainWorkspaceSource.contains(".sheet(isPresented: $store.isQuickEntryPresented)"),
+            "MainWorkspaceView must present Quick Entry via MacQuickEntryHUDController floating NSPanel instead of an in-window sheet"
+        )
+
+        // 3. Live Menu Bar Focus Timer countdown & popover controls
+        XCTAssertTrue(macAppSource.contains("Text(focus.formattedCountdown)"))
+        XCTAssertTrue(macAppSource.contains(".monospacedDigit()"))
+        XCTAssertTrue(quickEntrySource.contains("menuBarActiveFocusCard(focus)"))
+
+        // 4. Independent Multi-Window support (SecondaryWorkspaceWindowSeed, focusedSceneObject, ⌃⌥⌘N & Sidebar Open in New Window)
+        XCTAssertTrue(storeSource.contains("public struct SecondaryWorkspaceWindowSeed: Hashable, Codable, Sendable"))
+        XCTAssertTrue(storeSource.contains("sharingCoreFrom primary: ThingsbookStore"))
+        XCTAssertTrue(storeSource.contains("public func openInNewWindow(_ destination: NavigationDestination? = nil)"))
+        XCTAssertTrue(macAppSource.contains("WindowGroup(\"Thingsbook\", id: \"secondary-workspace\", for: SecondaryWorkspaceWindowSeed.self)"))
+        XCTAssertTrue(mainWorkspaceSource.contains(".focusedSceneObject(store)"))
+        XCTAssertTrue(menusSource.contains("@FocusedObject private var focusedStore: ThingsbookStore?"))
+        XCTAssertTrue(menusSource.contains(".keyboardShortcut(\"n\", modifiers: [.command, .option, .control])"))
+        XCTAssertTrue(sidebarSource.contains("macos_open_in_new_window"))
+
+        for lang in [AppLanguage.en, .de, .fr, .it, .es] {
+            XCTAssertNotEqual(ThingsStrings.shared.text("macos_new_window", lang: lang), "macos_new_window")
+            XCTAssertNotEqual(ThingsStrings.shared.text("macos_open_in_new_window", lang: lang), "macos_open_in_new_window")
+            XCTAssertNotEqual(ThingsStrings.shared.text("macos_global_quick_entry", lang: lang), "macos_global_quick_entry")
+        }
     }
 }

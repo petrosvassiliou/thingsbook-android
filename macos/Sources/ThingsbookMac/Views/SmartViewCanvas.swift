@@ -2807,11 +2807,19 @@ private struct TodayDailyTimelineView: View {
             .disabled(isFullScreen)
             .allowsHitTesting(!isFullScreen)
 
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 7) {
-                    Text(task.title.isEmpty ? store.tr("macos_untitled_todo") : task.title)
-                        .font(.system(size: 14, weight: task.isMilestone ? .semibold : .medium))
-                        .lineLimit(1)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(task.title.isEmpty ? store.tr("macos_untitled_todo") : task.title)
+                    .font(.system(size: 14, weight: task.isMilestone ? .semibold : .medium))
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                ThingsFlowLayout(horizontalSpacing: 6, verticalSpacing: 4) {
+                    if let proj = store.project(byId: task.projectId) {
+                        Text(proj.title)
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
 
                     if task.status == .open && task.isInProgress {
                         ThingsInProgressBadgeContent(
@@ -2840,16 +2848,10 @@ private struct TodayDailyTimelineView: View {
                         conflictBadge
                     }
                 }
-
-                if let proj = store.project(byId: task.projectId) {
-                    Text(proj.title)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
             }
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
 
-            Spacer()
+            Spacer(minLength: 8)
 
             if !isFullScreen {
                 HStack(spacing: 6) {
@@ -2922,22 +2924,18 @@ private struct TodayDailyTimelineView: View {
             set: { open in activePopoverTaskId = open ? "unsched_\(task.id)" : nil }
         )
 
-        return HStack(spacing: 10) {
-            ThingsCheckboxButton(
-                status: task.status,
-                isSomeday: false,
-                isMilestone: task.isMilestone,
-                isInProgress: task.isInProgress,
-                helpText: store.tr("macos_checkbox_help"),
-                onToggleComplete: { store.toggleTaskCompletion(task) },
-                onCancelTask: { store.cancelTask(task) },
-                onToggleInProgress: { store.toggleTaskInProgress(task) }
-            )
+        let rowCheckbox = ThingsCheckboxButton(
+            status: task.status,
+            isSomeday: false,
+            isMilestone: task.isMilestone,
+            isInProgress: task.isInProgress,
+            helpText: store.tr("macos_checkbox_help"),
+            onToggleComplete: { store.toggleTaskCompletion(task) },
+            onCancelTask: { store.cancelTask(task) },
+            onToggleInProgress: { store.toggleTaskInProgress(task) }
+        )
 
-            Text(task.title.isEmpty ? store.tr("macos_untitled_todo") : task.title)
-                .font(.system(size: 13.5, weight: task.isMilestone ? .semibold : .medium))
-                .lineLimit(1)
-
+        let quickScheduleActions = HStack(spacing: 6) {
             if task.status == .open && task.isInProgress {
                 ThingsInProgressBadgeContent(
                     text: store.tr("v33_in_progress_badge"),
@@ -2953,8 +2951,6 @@ private struct TodayDailyTimelineView: View {
             if task.isMilestone {
                 milestoneTimelinePill
             }
-
-            Spacer()
 
             ForEach([9, 11, 14, 16], id: \.self) { hour in
                 let slotLabel = String(format: "%02d:00", hour)
@@ -2980,15 +2976,6 @@ private struct TodayDailyTimelineView: View {
             ) {
                 activePopoverTaskId = "unsched_\(task.id)"
             }
-            .popover(isPresented: isPopoverPresented) {
-                TimeblockPopoverView(
-                    store: store,
-                    currentStartMinutes: task.scheduledStartMinutes,
-                    currentDurationMinutes: task.durationMinutes
-                ) { sMins, dMins in
-                    store.setTaskTimeblock(task.id, startMinutes: sMins, durationMinutes: dMins)
-                }
-            }
 
             ThingsUtilityIconButton(
                 systemImage: "slider.horizontal.3",
@@ -2998,9 +2985,58 @@ private struct TodayDailyTimelineView: View {
                 store.openTaskModal(task.id)
             }
         }
+
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) {
+                rowCheckbox
+
+                Text(task.title.isEmpty ? store.tr("macos_untitled_todo") : task.title)
+                    .font(.system(size: 13.5, weight: task.isMilestone ? .semibold : .medium))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: true)
+
+                Spacer(minLength: 10)
+
+                quickScheduleActions
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .top, spacing: 10) {
+                    rowCheckbox
+                        .padding(.top, 1)
+
+                    Text(task.title.isEmpty ? store.tr("macos_untitled_todo") : task.title)
+                        .font(.system(size: 13.5, weight: task.isMilestone ? .semibold : .medium))
+                        .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                }
+
+                ThingsFlowLayout(horizontalSpacing: 6, verticalSpacing: 5) {
+                    quickScheduleActions
+                }
+                .padding(.leading, 28)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 13)
         .padding(.vertical, 9)
         .thingsCardSurface(cornerRadius: 10, isSelected: store.selectedTaskIds.contains(task.id))
+        .background(alignment: .trailing) {
+            Color.clear
+                .frame(width: 1, height: 1)
+                .popover(isPresented: isPopoverPresented) {
+                    TimeblockPopoverView(
+                        store: store,
+                        currentStartMinutes: task.scheduledStartMinutes,
+                        currentDurationMinutes: task.durationMinutes
+                    ) { sMins, dMins in
+                        store.setTaskTimeblock(task.id, startMinutes: sMins, durationMinutes: dMins)
+                    }
+                }
+                .padding(.trailing, 24)
+        }
         .overlay(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .strokeBorder(

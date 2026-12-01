@@ -409,12 +409,12 @@ final class ThingsbookCoreTests: XCTestCase {
     // MARK: - 7. v2.0.0-beta.11 AppUpdateService Beta Channel, Stable Isolation & Version Bump
 
     func testAppUpdateServiceSemanticVersioningAndBetaIsolationV181() {
-        XCTAssertEqual(AppUpdateService.currentVersion, "3.3.7")
-        XCTAssertEqual(AppUpdateService.displayVersion, "3.3.7")
-        XCTAssertEqual(AppUpdateService.currentBuildNumber, 128)
+        XCTAssertEqual(AppUpdateService.currentVersion, "3.3.8")
+        XCTAssertEqual(AppUpdateService.displayVersion, "3.3.8")
+        XCTAssertEqual(AppUpdateService.currentBuildNumber, 129)
         XCTAssertFalse(AppUpdateService.currentVersionIsPrerelease)
-        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.3.7", current: "3.3.6"))
-        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.3.7", current: "3.3.5"))
+        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.3.8", current: "3.3.7"))
+        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.3.8", current: "3.3.6"))
         XCTAssertFalse(AppUpdateService.resolveEffectiveIncludeBeta(requested: false))
         XCTAssertTrue(AppUpdateService.resolveEffectiveIncludeBeta(requested: true))
         XCTAssertFalse(AppUpdateService.isSemanticNewer(remote: "3.0.0-beta.19", current: "2.5.0", includeBeta: false))
@@ -7467,5 +7467,32 @@ final class ThingsbookCoreTests: XCTestCase {
             mainWorkspaceSource.contains(".sheet(isPresented: $store.isSettingsPresented)"),
             "MainWorkspaceView must route Settings to the native standalone macOS Settings window instead of a modal sheet"
         )
+    }
+
+    func testV338TaskRowZeroTitleTruncationInMainWindow() throws {
+        let macosRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+
+        let rowSource = try String(
+            contentsOf: macosRoot.appendingPathComponent("Sources/ThingsbookMac/Views/TaskRowCardView.swift"),
+            encoding: .utf8
+        )
+        let smartCanvasSource = try String(
+            contentsOf: macosRoot.appendingPathComponent("Sources/ThingsbookMac/Views/SmartViewCanvas.swift"),
+            encoding: .utf8
+        )
+
+        // TaskRowCardView uses ViewThatFits(in: .horizontal) with untruncated fixedSize single-line check and full-width multi-line fallback + ThingsFlowLayout metadata strip
+        XCTAssertTrue(rowSource.contains("ViewThatFits(in: .horizontal)"))
+        XCTAssertTrue(rowSource.contains(".lineLimit(singleLineFixed ? 1 : nil)"))
+        XCTAssertTrue(rowSource.contains(".fixedSize(horizontal: singleLineFixed, vertical: true)"))
+        XCTAssertTrue(rowSource.contains("ThingsFlowLayout(horizontalSpacing: 6, verticalSpacing: 5)"))
+        XCTAssertTrue(rowSource.contains("hasAnyCollapsedMetadataBadges"))
+
+        // Today Timeline & unscheduled rows in SmartViewCanvas also wrap full task titles without truncation
+        XCTAssertTrue(smartCanvasSource.contains(".lineLimit(nil)"))
+        XCTAssertTrue(smartCanvasSource.contains("ViewThatFits(in: .horizontal)"))
     }
 }

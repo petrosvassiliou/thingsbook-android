@@ -50,505 +50,557 @@ public struct TaskRowCardView: View {
             }
     }
 
-    // MARK: - Always-Collapsed Calm Things-for-Mac Row
+    // MARK: - Always-Collapsed Calm Things-for-Mac Row (Zero Title Truncation)
+
+    private var hasTodayRolloverBadge: Bool {
+        guard store.selectedDestination == .smartView(.today),
+              task.status == .open,
+              task.scheduleState == .today,
+              let w = task.whenDate else {
+            return false
+        }
+        let todayEpochDay = DateEpochConverter.epochDay(for: Date())
+        return DateEpochConverter.epochDay(forMillis: w) < todayEpochDay
+    }
+
+    private var hasAnyCollapsedMetadataBadges: Bool {
+        (task.status == .open && task.isInProgress)
+            || task.isMilestone
+            || store.blockedByBadgeText(for: task) != nil
+            || task.resolvedEffort != nil
+            || !task.attachments.isEmpty
+            || (task.scheduledStartMinutes != nil && task.formattedTimeblockPill != nil)
+            || store.formattedActualTimeBadge(for: task) != nil
+            || task.formattedStandaloneDurationPill != nil
+            || task.reminderTime != nil
+            || !task.checklistItems.isEmpty
+            || task.recurrenceRule != nil
+            || !task.tags.isEmpty
+            || hasTodayRolloverBadge
+            || task.deadline != nil
+    }
+
+    private var rowCheckboxButton: some View {
+        ThingsCheckboxButton(
+            status: task.status,
+            isSomeday: task.scheduleState == .someday,
+            isMilestone: task.isMilestone,
+            isInProgress: task.isInProgress,
+            helpText: store.tr("macos_checkbox_help"),
+            onToggleComplete: {
+                if isInlineQuickEditing {
+                    commitInlineQuickEdit()
+                }
+                store.toggleTaskCompletion(latestTask)
+            },
+            onCancelTask: {
+                if isInlineQuickEditing {
+                    commitInlineQuickEdit()
+                }
+                store.cancelTask(latestTask)
+            },
+            onToggleInProgress: {
+                if isInlineQuickEditing {
+                    commitInlineQuickEdit()
+                }
+                store.toggleTaskInProgress(latestTask)
+            }
+        )
+    }
+
+    private func titleAndSubtitleBlock(singleLineFixed: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 2.5) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                if task.isPinned {
+                    Image(systemName: "pin.fill")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(ThingsMacPalette.todayYellow)
+                        .thingsTooltip(store.tr("v25_pinned_badge"))
+                }
+
+                if task.scheduleState == .thisEvening && store.selectedDestination != .smartView(.today) {
+                    Image(systemName: "moon.fill")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(ThingsMacPalette.eveningPurple)
+                }
+
+                Text(task.title.isEmpty ? store.tr("macos_untitled_todo") : task.title)
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(
+                        task.status == .open
+                            ? (task.title.isEmpty ? Color.secondary : Color.primary)
+                            : Color.secondary
+                    )
+                    .strikethrough(task.status == .canceled, color: .secondary)
+                    .lineLimit(singleLineFixed ? 1 : nil)
+                    .fixedSize(horizontal: singleLineFixed, vertical: true)
+
+                if !task.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !showNotesPreviewInCollapsed {
+                    Image(systemName: "doc.text")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.tertiary)
+                }
+            }
+
+            if showContextSubtitle, let subtitle = contextBreadcrumb {
+                Text(subtitle)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(singleLineFixed ? 1 : 2)
+                    .fixedSize(horizontal: singleLineFixed, vertical: true)
+            } else if showNotesPreviewInCollapsed {
+                Text(task.notes.replacingOccurrences(of: "\n", with: " "))
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var rowHoverActionsBar: some View {
+        let showHoverActions = isHoveringRow || isRowWhenPopoverOpen
+        HStack(spacing: 3) {
+            rowHoverActionButton(
+                systemImage: "pencil",
+                isHovered: isHoveringQuickEditIcon,
+                tooltip: store.tr("v30_quick_edit_action"),
+                onHoverChange: { isHoveringQuickEditIcon = $0 }
+            ) {
+                beginInlineQuickEdit()
+            }
+
+            rowHoverActionButton(
+                systemImage: "calendar",
+                isHovered: isHoveringQuickWhenIcon || isRowWhenPopoverOpen,
+                tooltip: store.tr("action_when"),
+                onHoverChange: { isHoveringQuickWhenIcon = $0 }
+            ) {
+                isRowWhenPopoverOpen = true
+            }
+
+            rowHoverActionButton(
+                systemImage: "slider.horizontal.3",
+                isHovered: isHoveringOpenIcon,
+                tooltip: store.tr("v30_open_details_action"),
+                onHoverChange: { isHoveringOpenIcon = $0 }
+            ) {
+                store.openTaskModal(task.id)
+            }
+        }
+        .opacity(showHoverActions ? 1.0 : 0.0)
+        .allowsHitTesting(showHoverActions)
+    }
+
+    @ViewBuilder
+    private var collapsedMetadataBadgesContent: some View {
+        if task.status == .open && task.isInProgress {
+            Button {
+                store.toggleTaskInProgress(latestTask)
+            } label: {
+                ThingsInProgressBadgeContent(
+                    text: store.tr("v33_in_progress_badge"),
+                    fontSize: 11,
+                    iconSize: 10
+                )
+                .fixedSize(horizontal: true, vertical: false)
+                .foregroundStyle(ThingsMacPalette.somedayAmber)
+                .padding(.horizontal, 7.5)
+                .padding(.vertical, 2.5)
+                .background(
+                    Capsule(style: .continuous)
+                        .fill(ThingsMacPalette.somedayAmber.opacity(0.14))
+                )
+                .overlay(
+                    Capsule(style: .continuous)
+                        .strokeBorder(ThingsMacPalette.somedayAmber.opacity(0.30), lineWidth: 0.75)
+                )
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .thingsTooltip(store.tr("v33_clear_in_progress"))
+        }
+        if task.isMilestone {
+            ThingsMilestoneBadgeContent(
+                text: store.tr("v30_milestone_label"),
+                fontSize: 11,
+                iconSize: 9
+            )
+            .fixedSize(horizontal: true, vertical: false)
+            .foregroundStyle(ThingsMacPalette.milestoneViolet)
+            .padding(.horizontal, 7.5)
+            .padding(.vertical, 2.5)
+            .background(
+                Capsule(style: .continuous)
+                    .fill(ThingsMacPalette.milestoneViolet.opacity(0.13))
+            )
+            .overlay(
+                Capsule(style: .continuous)
+                    .strokeBorder(ThingsMacPalette.milestoneViolet.opacity(0.28), lineWidth: 0.75)
+            )
+            .thingsTooltip(store.tr("v30_milestone_label"))
+        }
+        if let blockedBadge = store.blockedByBadgeText(for: task) {
+            Button {
+                isCollapsedDependenciesPopoverOpen = true
+            } label: {
+                HStack(spacing: 3.5) {
+                    Image(systemName: "hourglass")
+                        .font(.system(size: 10, weight: .semibold))
+                    Text(blockedBadge)
+                        .font(.system(size: 11, weight: .semibold))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .frame(maxWidth: 230, alignment: .leading)
+                }
+                .fixedSize(horizontal: true, vertical: false)
+                .foregroundStyle(ThingsMacPalette.somedayAmber)
+                .padding(.horizontal, 7.5)
+                .padding(.vertical, 2.5)
+                .background(Capsule().fill(ThingsMacPalette.somedayAmber.opacity(0.14)))
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .thingsTooltip(blockedBadge)
+        }
+
+        if let effort = task.resolvedEffort {
+            let tint = effortTint(for: effort)
+            let label = effortLocalizedTitle(for: effort)
+            Menu {
+                effortMenuItems(for: latestTask)
+            } label: {
+                HStack(spacing: 3.5) {
+                    Image(systemName: effort.sfSymbol)
+                        .font(.system(size: 10, weight: .semibold))
+                    Text(label)
+                        .font(.system(size: 11, weight: .semibold))
+                        .lineLimit(1)
+                }
+                .fixedSize(horizontal: true, vertical: false)
+                .foregroundStyle(tint)
+                .padding(.horizontal, 7.5)
+                .padding(.vertical, 2.5)
+                .background(Capsule().fill(tint.opacity(0.12)))
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .thingsTooltip("\(store.tr("v30_effort_label")): \(label)")
+        }
+
+        if !task.attachments.isEmpty {
+            HStack(spacing: 3) {
+                Image(systemName: "paperclip")
+                    .font(.system(size: 10, weight: .semibold))
+                Text("\(task.attachments.count)")
+                    .font(.system(size: 11, weight: .medium, design: .rounded))
+            }
+            .fixedSize(horizontal: true, vertical: false)
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2.5)
+            .background(Capsule().fill(Color.primary.opacity(0.055)))
+            .thingsTooltip("\(store.tr("attachments_section_title")): \(task.attachments.count)")
+        }
+
+        if task.scheduledStartMinutes != nil, let tbPill = task.formattedTimeblockPill {
+            Button {
+                isCollapsedTimeblockPopoverOpen = true
+            } label: {
+                HStack(spacing: 3.5) {
+                    Image(systemName: "clock.badge.checkmark")
+                        .font(.system(size: 10, weight: .semibold))
+                    Text(tbPill)
+                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                        .lineLimit(1)
+                }
+                .fixedSize(horizontal: true, vertical: false)
+                .foregroundStyle(ThingsMacPalette.anytimeTeal)
+                .padding(.horizontal, 7.5)
+                .padding(.vertical, 2.5)
+                .background(Capsule().fill(ThingsMacPalette.anytimeTeal.opacity(0.12)))
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .thingsTooltip("\(store.tr("macos_tooltip_timeblock")) — \(tbPill)")
+
+            if let actualBadge = store.formattedActualTimeBadge(for: task) {
+                Menu {
+                    Button(store.tr("v32_reset_actual_time"), role: .destructive) {
+                        store.setTaskActualMinutes(latestTask.id, actualMinutes: nil)
+                    }
+                } label: {
+                    HStack(spacing: 3.5) {
+                        Image(systemName: "clock.arrow.circlepath")
+                            .font(.system(size: 10, weight: .semibold))
+                        Text(actualBadge)
+                            .font(.system(size: 11, weight: .semibold, design: .rounded))
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
+                    .foregroundStyle(ThingsMacPalette.logbookGreen)
+                    .padding(.horizontal, 7.5)
+                    .padding(.vertical, 2.5)
+                    .background(Capsule().fill(ThingsMacPalette.logbookGreen.opacity(0.13)))
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .thingsTooltip(actualBadge)
+            }
+        } else if let actualBadge = store.formattedActualTimeBadge(for: task) {
+            Menu {
+                durationMenuItems(for: latestTask)
+            } label: {
+                HStack(spacing: 3.5) {
+                    Image(systemName: "clock.arrow.circlepath")
+                        .font(.system(size: 10, weight: .semibold))
+                    Text(actualBadge)
+                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                }
+                .fixedSize(horizontal: true, vertical: false)
+                .foregroundStyle(ThingsMacPalette.logbookGreen)
+                .padding(.horizontal, 7.5)
+                .padding(.vertical, 2.5)
+                .background(Capsule().fill(ThingsMacPalette.logbookGreen.opacity(0.13)))
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .thingsTooltip(actualBadge)
+        } else if let durPill = task.formattedStandaloneDurationPill {
+            Menu {
+                durationMenuItems(for: latestTask)
+            } label: {
+                HStack(spacing: 3.5) {
+                    Image(systemName: "timer")
+                        .font(.system(size: 10, weight: .semibold))
+                    Text(durPill)
+                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                }
+                .fixedSize(horizontal: true, vertical: false)
+                .foregroundStyle(ThingsMacPalette.anytimeTeal)
+                .padding(.horizontal, 7.5)
+                .padding(.vertical, 2.5)
+                .background(Capsule().fill(ThingsMacPalette.anytimeTeal.opacity(0.12)))
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .thingsTooltip("\(store.tr("v30_duration_label")): \(durPill)")
+        }
+
+        if let rem = task.reminderTime {
+            Button {
+                isCollapsedReminderPopoverOpen = true
+            } label: {
+                HStack(spacing: 3) {
+                    Image(systemName: "bell")
+                        .font(.system(size: 10, weight: .semibold))
+                    Text(shortTimeString(rem))
+                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                }
+                .fixedSize(horizontal: true, vertical: false)
+                .foregroundStyle(ThingsMacPalette.accentBlue)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2.5)
+                .background(Capsule().fill(ThingsMacPalette.accentBlue.opacity(0.11)))
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .thingsTooltip(store.trf("when_task_reminder_set", shortTimeString(rem)))
+        }
+
+        if !task.checklistItems.isEmpty {
+            let done = task.checklistItems.filter(\.isCompleted).count
+            HStack(spacing: 3.5) {
+                Image(systemName: "checklist")
+                    .font(.system(size: 10))
+                Text("\(done)/\(task.checklistItems.count)")
+                    .font(.system(size: 11, weight: .medium, design: .rounded))
+            }
+            .fixedSize(horizontal: true, vertical: false)
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2.5)
+            .background(Capsule().fill(Color.primary.opacity(0.055)))
+            .thingsTooltip("\(store.tr("placeholder_checklist")): \(done)/\(task.checklistItems.count)")
+        }
+
+        if let rule = task.recurrenceRule {
+            Button {
+                isCollapsedRepeatPopoverOpen = true
+            } label: {
+                HStack(spacing: 3.5) {
+                    Image(systemName: "repeat")
+                        .font(.system(size: 10))
+                    Text(rule.formatShortLabel(locale: store.preferences.language.locale))
+                        .font(.system(size: 11, weight: .medium))
+                }
+                .fixedSize(horizontal: true, vertical: false)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2.5)
+                .background(Capsule().fill(Color.primary.opacity(0.055)))
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .thingsTooltip("\(store.tr("action_repeat")): \(rule.formatShortLabel(locale: store.preferences.language.locale))")
+        }
+
+        ForEach(task.tags.prefix(3)) { tag in
+            TagPillBadge(
+                title: tag.title,
+                isSelected: store.selectedFilterTagId == tag.id,
+                showIcon: true
+            ) {
+                store.selectedFilterTagId = (store.selectedFilterTagId == tag.id) ? nil : tag.id
+            }
+        }
+
+        if store.selectedDestination == .smartView(.today),
+           task.status == .open,
+           task.scheduleState == .today,
+           let w = task.whenDate {
+            let todayEpochDay = DateEpochConverter.epochDay(for: Date())
+            let whenEpochDay = DateEpochConverter.epochDay(forMillis: w)
+            if whenEpochDay < todayEpochDay {
+                let rolloverDays = max(1, todayEpochDay - whenEpochDay)
+                Button {
+                    if isInlineQuickEditing {
+                        commitInlineQuickEdit()
+                    }
+                    store.scheduleTasks([task.id], to: .upcoming)
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "arrow.counterclockwise")
+                            .font(.system(size: 9.5, weight: .semibold))
+                        Text("\(rolloverDays)d")
+                            .font(.system(size: 11, weight: .semibold, design: .rounded))
+                            .lineLimit(1)
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
+                    .foregroundStyle(ThingsMacPalette.somedayAmber)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2.5)
+                    .background(
+                        Capsule(style: .continuous)
+                            .fill(ThingsMacPalette.somedayAmber.opacity(0.13))
+                    )
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .thingsTooltip("\(store.tr("date_tomorrow")) (↺ \(rolloverDays)d)")
+            }
+        }
+
+        if let dl = task.deadline {
+            deadlineChip(dl)
+        }
+    }
 
     private var collapsedRow: some View {
         let isActivelyBlocked = store.isTaskActivelyBlocked(task)
 
-        return HStack(alignment: .center, spacing: 12) {
-            ThingsCheckboxButton(
-                status: task.status,
-                isSomeday: task.scheduleState == .someday,
-                isMilestone: task.isMilestone,
-                isInProgress: task.isInProgress,
-                helpText: store.tr("macos_checkbox_help"),
-                onToggleComplete: {
-                    if isInlineQuickEditing {
-                        commitInlineQuickEdit()
-                    }
-                    store.toggleTaskCompletion(latestTask)
-                },
-                onCancelTask: {
-                    if isInlineQuickEditing {
-                        commitInlineQuickEdit()
-                    }
-                    store.cancelTask(latestTask)
-                },
-                onToggleInProgress: {
-                    if isInlineQuickEditing {
-                        commitInlineQuickEdit()
-                    }
-                    store.toggleTaskInProgress(latestTask)
-                }
-            )
+        return Group {
+            if isInlineQuickEditing {
+                HStack(alignment: .center, spacing: 12) {
+                    rowCheckboxButton
 
-            VStack(alignment: .leading, spacing: 2.5) {
-                HStack(spacing: 6) {
-                    if task.isPinned {
-                        Image(systemName: "pin.fill")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(ThingsMacPalette.todayYellow)
-                            .thingsTooltip(store.tr("v25_pinned_badge"))
-                    }
+                    HStack(spacing: 6) {
+                        if task.isPinned {
+                            Image(systemName: "pin.fill")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(ThingsMacPalette.todayYellow)
+                                .thingsTooltip(store.tr("v25_pinned_badge"))
+                        }
 
-                    if task.scheduleState == .thisEvening && store.selectedDestination != .smartView(.today) {
-                        Image(systemName: "moon.fill")
-                            .font(.system(size: 10.5))
-                            .foregroundStyle(ThingsMacPalette.eveningPurple)
-                    }
+                        if task.scheduleState == .thisEvening && store.selectedDestination != .smartView(.today) {
+                            Image(systemName: "moon.fill")
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(ThingsMacPalette.eveningPurple)
+                        }
 
-                    if isInlineQuickEditing {
-                        HStack(spacing: 6) {
-                            TextField(store.tr("placeholder_todo_title"), text: $inlineDraftTitle)
-                                .textFieldStyle(.plain)
-                                .font(.system(size: 14, weight: .medium))
-                                .foregroundStyle(.primary)
-                                .focused($isInlineTitleFocused)
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 3)
+                        TextField(store.tr("placeholder_todo_title"), text: $inlineDraftTitle)
+                            .textFieldStyle(.plain)
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(.primary)
+                            .focused($isInlineTitleFocused)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .fill(ThingsMacPalette.cardSurface)
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                            .strokeBorder(ThingsMacPalette.accentBlue.opacity(0.55), lineWidth: 1)
+                                    )
+                            )
+                            .onSubmit {
+                                commitInlineQuickEdit()
+                            }
+                            .onExitCommand {
+                                cancelInlineQuickEdit()
+                            }
+
+                        Button {
+                            commitInlineQuickEdit()
+                        } label: {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 10.5, weight: .bold))
+                                .foregroundStyle(.white)
+                                .frame(width: 22, height: 22)
                                 .background(
                                     RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                        .fill(ThingsMacPalette.cardSurface)
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                                .strokeBorder(ThingsMacPalette.accentBlue.opacity(0.55), lineWidth: 1)
-                                        )
+                                        .fill(ThingsMacPalette.accentBlue)
                                 )
-                                .onSubmit {
-                                    commitInlineQuickEdit()
-                                }
-                                .onExitCommand {
-                                    cancelInlineQuickEdit()
-                                }
-
-                            Button {
-                                commitInlineQuickEdit()
-                            } label: {
-                                Image(systemName: "checkmark")
-                                    .font(.system(size: 10.5, weight: .bold))
-                                    .foregroundStyle(.white)
-                                    .frame(width: 22, height: 22)
-                                    .background(
-                                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                            .fill(ThingsMacPalette.accentBlue)
-                                    )
-                                    .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                            }
-                            .buttonStyle(.plain)
-                            .thingsTooltip(store.tr("action_done"))
-                        }
-                    } else {
-                        Text(task.title.isEmpty ? store.tr("macos_untitled_todo") : task.title)
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(
-                                task.status == .open
-                                    ? (task.title.isEmpty ? Color.secondary : Color.primary)
-                                    : Color.secondary
-                            )
-                            .strikethrough(task.status == .canceled, color: .secondary)
-                            .lineLimit(1)
-
-                        if !task.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !showNotesPreviewInCollapsed {
-                            Image(systemName: "doc.text")
-                                .font(.system(size: 10.5))
-                                .foregroundStyle(.tertiary)
-                        }
-                    }
-                }
-
-                if showContextSubtitle, let subtitle = contextBreadcrumb {
-                    Text(subtitle)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                } else if showNotesPreviewInCollapsed {
-                    Text(task.notes.replacingOccurrences(of: "\n", with: " "))
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-            }
-            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-
-            // Trailing metadata badges + permanently reserved hover Quick Edit / When / Open Details slot (zero layout shift on hover)
-            HStack(spacing: 6) {
-                if task.status == .open && task.isInProgress {
-                    Button {
-                        store.toggleTaskInProgress(latestTask)
-                    } label: {
-                        ThingsInProgressBadgeContent(
-                            text: store.tr("v33_in_progress_badge"),
-                            fontSize: 11,
-                            iconSize: 10
-                        )
-                        .fixedSize(horizontal: true, vertical: false)
-                        .foregroundStyle(ThingsMacPalette.somedayAmber)
-                        .padding(.horizontal, 7.5)
-                        .padding(.vertical, 2.5)
-                        .background(
-                            Capsule(style: .continuous)
-                                .fill(ThingsMacPalette.somedayAmber.opacity(0.14))
-                        )
-                        .overlay(
-                            Capsule(style: .continuous)
-                                .strokeBorder(ThingsMacPalette.somedayAmber.opacity(0.30), lineWidth: 0.75)
-                        )
-                        .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .thingsTooltip(store.tr("v33_clear_in_progress"))
-                }
-                if task.isMilestone {
-                    ThingsMilestoneBadgeContent(
-                        text: store.tr("v30_milestone_label"),
-                        fontSize: 11,
-                        iconSize: 9
-                    )
-                    .fixedSize(horizontal: true, vertical: false)
-                    .foregroundStyle(ThingsMacPalette.milestoneViolet)
-                    .padding(.horizontal, 7.5)
-                    .padding(.vertical, 2.5)
-                    .background(
-                        Capsule(style: .continuous)
-                            .fill(ThingsMacPalette.milestoneViolet.opacity(0.13))
-                    )
-                    .overlay(
-                        Capsule(style: .continuous)
-                            .strokeBorder(ThingsMacPalette.milestoneViolet.opacity(0.28), lineWidth: 0.75)
-                    )
-                    .thingsTooltip(store.tr("v30_milestone_label"))
-                }
-                if let blockedBadge = store.blockedByBadgeText(for: task) {
-                    Button {
-                        isCollapsedDependenciesPopoverOpen = true
-                    } label: {
-                        HStack(spacing: 3.5) {
-                            Image(systemName: "hourglass")
-                                .font(.system(size: 10, weight: .semibold))
-                            Text(blockedBadge)
-                                .font(.system(size: 11, weight: .semibold))
-                                .lineLimit(1)
-                                .truncationMode(.tail)
-                                .frame(maxWidth: 230, alignment: .leading)
-                        }
-                        .fixedSize(horizontal: true, vertical: false)
-                        .foregroundStyle(ThingsMacPalette.somedayAmber)
-                        .padding(.horizontal, 7.5)
-                        .padding(.vertical, 2.5)
-                        .background(Capsule().fill(ThingsMacPalette.somedayAmber.opacity(0.14)))
-                        .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .thingsTooltip(blockedBadge)
-                }
-
-                if let effort = task.resolvedEffort {
-                    let tint = effortTint(for: effort)
-                    let label = effortLocalizedTitle(for: effort)
-                    Menu {
-                        effortMenuItems(for: latestTask)
-                    } label: {
-                        HStack(spacing: 3.5) {
-                            Image(systemName: effort.sfSymbol)
-                                .font(.system(size: 10, weight: .semibold))
-                            Text(label)
-                                .font(.system(size: 11, weight: .semibold))
-                                .lineLimit(1)
-                        }
-                        .fixedSize(horizontal: true, vertical: false)
-                        .foregroundStyle(tint)
-                        .padding(.horizontal, 7.5)
-                        .padding(.vertical, 2.5)
-                        .background(Capsule().fill(tint.opacity(0.12)))
-                    }
-                    .menuStyle(.borderlessButton)
-                    .menuIndicator(.hidden)
-                    .fixedSize()
-                    .thingsTooltip("\(store.tr("v30_effort_label")): \(label)")
-                }
-
-                if !task.attachments.isEmpty {
-                    HStack(spacing: 3) {
-                        Image(systemName: "paperclip")
-                            .font(.system(size: 10, weight: .semibold))
-                        Text("\(task.attachments.count)")
-                            .font(.system(size: 11, weight: .medium, design: .rounded))
-                    }
-                    .fixedSize(horizontal: true, vertical: false)
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2.5)
-                    .background(Capsule().fill(Color.primary.opacity(0.055)))
-                    .thingsTooltip("\(store.tr("attachments_section_title")): \(task.attachments.count)")
-                }
-
-                if task.scheduledStartMinutes != nil, let tbPill = task.formattedTimeblockPill {
-                    Button {
-                        isCollapsedTimeblockPopoverOpen = true
-                    } label: {
-                        HStack(spacing: 3.5) {
-                            Image(systemName: "clock.badge.checkmark")
-                                .font(.system(size: 10, weight: .semibold))
-                            Text(tbPill)
-                                .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                                .lineLimit(1)
-                        }
-                        .fixedSize(horizontal: true, vertical: false)
-                        .foregroundStyle(ThingsMacPalette.anytimeTeal)
-                        .padding(.horizontal, 7.5)
-                        .padding(.vertical, 2.5)
-                        .background(Capsule().fill(ThingsMacPalette.anytimeTeal.opacity(0.12)))
-                        .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .thingsTooltip("\(store.tr("macos_tooltip_timeblock")) — \(tbPill)")
-                    .popover(isPresented: $isCollapsedTimeblockPopoverOpen) {
-                        TimeblockPopoverView(
-                            store: store,
-                            currentStartMinutes: latestTask.scheduledStartMinutes,
-                            currentDurationMinutes: latestTask.durationMinutes
-                        ) { startMins, durMins in
-                            store.setTaskTimeblock(latestTask.id, startMinutes: startMins, durationMinutes: durMins)
-                        }
-                    }
-
-                    if let actualBadge = store.formattedActualTimeBadge(for: task) {
-                        Menu {
-                            Button(store.tr("v32_reset_actual_time"), role: .destructive) {
-                                store.setTaskActualMinutes(latestTask.id, actualMinutes: nil)
-                            }
-                        } label: {
-                            HStack(spacing: 3.5) {
-                                Image(systemName: "clock.arrow.circlepath")
-                                    .font(.system(size: 10, weight: .semibold))
-                                Text(actualBadge)
-                                    .font(.system(size: 11, weight: .semibold, design: .rounded))
-                            }
-                            .fixedSize(horizontal: true, vertical: false)
-                            .foregroundStyle(ThingsMacPalette.logbookGreen)
-                            .padding(.horizontal, 7.5)
-                            .padding(.vertical, 2.5)
-                            .background(Capsule().fill(ThingsMacPalette.logbookGreen.opacity(0.13)))
-                        }
-                        .menuStyle(.borderlessButton)
-                        .menuIndicator(.hidden)
-                        .fixedSize()
-                        .thingsTooltip(actualBadge)
-                    }
-                } else if let actualBadge = store.formattedActualTimeBadge(for: task) {
-                    Menu {
-                        durationMenuItems(for: latestTask)
-                    } label: {
-                        HStack(spacing: 3.5) {
-                            Image(systemName: "clock.arrow.circlepath")
-                                .font(.system(size: 10, weight: .semibold))
-                            Text(actualBadge)
-                                .font(.system(size: 11, weight: .semibold, design: .rounded))
-                        }
-                        .fixedSize(horizontal: true, vertical: false)
-                        .foregroundStyle(ThingsMacPalette.logbookGreen)
-                        .padding(.horizontal, 7.5)
-                        .padding(.vertical, 2.5)
-                        .background(Capsule().fill(ThingsMacPalette.logbookGreen.opacity(0.13)))
-                    }
-                    .menuStyle(.borderlessButton)
-                    .menuIndicator(.hidden)
-                    .fixedSize()
-                    .thingsTooltip(actualBadge)
-                } else if let durPill = task.formattedStandaloneDurationPill {
-                    Menu {
-                        durationMenuItems(for: latestTask)
-                    } label: {
-                        HStack(spacing: 3.5) {
-                            Image(systemName: "timer")
-                                .font(.system(size: 10, weight: .semibold))
-                            Text(durPill)
-                                .font(.system(size: 11, weight: .semibold, design: .rounded))
-                        }
-                        .fixedSize(horizontal: true, vertical: false)
-                        .foregroundStyle(ThingsMacPalette.anytimeTeal)
-                        .padding(.horizontal, 7.5)
-                        .padding(.vertical, 2.5)
-                        .background(Capsule().fill(ThingsMacPalette.anytimeTeal.opacity(0.12)))
-                    }
-                    .menuStyle(.borderlessButton)
-                    .menuIndicator(.hidden)
-                    .fixedSize()
-                    .thingsTooltip("\(store.tr("v30_duration_label")): \(durPill)")
-                }
-
-                if let rem = task.reminderTime {
-                    Button {
-                        isCollapsedReminderPopoverOpen = true
-                    } label: {
-                        HStack(spacing: 3) {
-                            Image(systemName: "bell")
-                                .font(.system(size: 10, weight: .semibold))
-                            Text(shortTimeString(rem))
-                                .font(.system(size: 11, weight: .semibold, design: .rounded))
-                        }
-                        .fixedSize(horizontal: true, vertical: false)
-                        .foregroundStyle(ThingsMacPalette.accentBlue)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2.5)
-                        .background(Capsule().fill(ThingsMacPalette.accentBlue.opacity(0.11)))
-                        .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .thingsTooltip(store.trf("when_task_reminder_set", shortTimeString(rem)))
-                    .popover(isPresented: $isCollapsedReminderPopoverOpen) {
-                        WhenPopoverView(
-                            store: store,
-                            currentSchedule: latestTask.scheduleState,
-                            currentWhenMillis: latestTask.whenDate,
-                            currentReminderMillis: latestTask.reminderTime,
-                            onApply: applyRowWhenSelection
-                        )
-                    }
-                }
-
-                if !task.checklistItems.isEmpty {
-                    let done = task.checklistItems.filter(\.isCompleted).count
-                    HStack(spacing: 3.5) {
-                        Image(systemName: "checklist")
-                            .font(.system(size: 10))
-                        Text("\(done)/\(task.checklistItems.count)")
-                            .font(.system(size: 11, weight: .medium, design: .rounded))
-                    }
-                    .fixedSize(horizontal: true, vertical: false)
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2.5)
-                    .background(Capsule().fill(Color.primary.opacity(0.055)))
-                    .thingsTooltip("\(store.tr("placeholder_checklist")): \(done)/\(task.checklistItems.count)")
-                }
-
-                if let rule = task.recurrenceRule {
-                    Button {
-                        isCollapsedRepeatPopoverOpen = true
-                    } label: {
-                        HStack(spacing: 3.5) {
-                            Image(systemName: "repeat")
-                                .font(.system(size: 10))
-                            Text(rule.formatShortLabel(locale: store.preferences.language.locale))
-                                .font(.system(size: 11, weight: .medium))
-                        }
-                        .fixedSize(horizontal: true, vertical: false)
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2.5)
-                        .background(Capsule().fill(Color.primary.opacity(0.055)))
-                        .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .thingsTooltip("\(store.tr("action_repeat")): \(rule.formatShortLabel(locale: store.preferences.language.locale))")
-                    .popover(isPresented: $isCollapsedRepeatPopoverOpen) {
-                        RepeatEditorPopoverView(store: store, currentRule: latestTask.recurrenceRule) { newRule in
-                            var copy = latestTask
-                            copy.recurrenceRule = newRule
-                            if newRule != nil && copy.whenDate == nil {
-                                copy.scheduleState = .today
-                                copy.whenDate = DateEpochConverter.startOfDayMillis(for: Date())
-                            }
-                            store.updateTask(copy)
-                        }
-                    }
-                }
-
-                ForEach(task.tags.prefix(3)) { tag in
-                    TagPillBadge(
-                        title: tag.title,
-                        isSelected: store.selectedFilterTagId == tag.id,
-                        showIcon: true
-                    ) {
-                        store.selectedFilterTagId = (store.selectedFilterTagId == tag.id) ? nil : tag.id
-                    }
-                }
-
-                if store.selectedDestination == .smartView(.today),
-                   task.status == .open,
-                   task.scheduleState == .today,
-                   let w = task.whenDate {
-                    let todayEpochDay = DateEpochConverter.epochDay(for: Date())
-                    let whenEpochDay = DateEpochConverter.epochDay(forMillis: w)
-                    if whenEpochDay < todayEpochDay {
-                        let rolloverDays = max(1, todayEpochDay - whenEpochDay)
-                        Button {
-                            if isInlineQuickEditing {
-                                commitInlineQuickEdit()
-                            }
-                            store.scheduleTasks([task.id], to: .upcoming)
-                        } label: {
-                            HStack(spacing: 3) {
-                                Image(systemName: "arrow.counterclockwise")
-                                    .font(.system(size: 9.5, weight: .semibold))
-                                Text("\(rolloverDays)d")
-                                    .font(.system(size: 11, weight: .semibold, design: .rounded))
-                                    .lineLimit(1)
-                            }
-                            .fixedSize(horizontal: true, vertical: false)
-                            .foregroundStyle(ThingsMacPalette.somedayAmber)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2.5)
-                            .background(
-                                Capsule(style: .continuous)
-                                    .fill(ThingsMacPalette.somedayAmber.opacity(0.13))
-                            )
-                            .contentShape(Capsule())
+                                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                         }
                         .buttonStyle(.plain)
-                        .thingsTooltip("\(store.tr("date_tomorrow")) (↺ \(rolloverDays)d)")
+                        .thingsTooltip(store.tr("action_done"))
                     }
+                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
                 }
-
-                if let dl = task.deadline {
-                    deadlineChip(dl)
+            } else if !hasAnyCollapsedMetadataBadges {
+                HStack(alignment: .top, spacing: 12) {
+                    rowCheckboxButton
+                        .padding(.top, 1.5)
+                    titleAndSubtitleBlock(singleLineFixed: false)
+                        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                    rowHoverActionsBar
                 }
-
-                if !isInlineQuickEditing {
-                    let showHoverActions = isHoveringRow || isRowWhenPopoverOpen
-                    HStack(spacing: 3) {
-                        rowHoverActionButton(
-                            systemImage: "pencil",
-                            isHovered: isHoveringQuickEditIcon,
-                            tooltip: store.tr("v30_quick_edit_action"),
-                            onHoverChange: { isHoveringQuickEditIcon = $0 }
-                        ) {
-                            beginInlineQuickEdit()
+            } else {
+                // Only use the single-line layout when 100% of the task title + subtitle AND all badges fit without truncating a single character;
+                // otherwise give the task title the full width (wrapping cleanly across lines) and flow metadata pills underneath.
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .center, spacing: 12) {
+                        rowCheckboxButton
+                        titleAndSubtitleBlock(singleLineFixed: true)
+                            .fixedSize(horizontal: true, vertical: false)
+                        Spacer(minLength: 10)
+                        HStack(spacing: 6) {
+                            collapsedMetadataBadgesContent
+                            rowHoverActionsBar
                         }
-
-                        rowHoverActionButton(
-                            systemImage: "calendar",
-                            isHovered: isHoveringQuickWhenIcon || isRowWhenPopoverOpen,
-                            tooltip: store.tr("action_when"),
-                            onHoverChange: { isHoveringQuickWhenIcon = $0 }
-                        ) {
-                            isRowWhenPopoverOpen = true
-                        }
-                        .popover(isPresented: $isRowWhenPopoverOpen) {
-                            WhenPopoverView(
-                                store: store,
-                                currentSchedule: latestTask.scheduleState,
-                                currentWhenMillis: latestTask.whenDate,
-                                currentReminderMillis: latestTask.reminderTime,
-                                onApply: applyRowWhenSelection
-                            )
-                        }
-
-                        rowHoverActionButton(
-                            systemImage: "slider.horizontal.3",
-                            isHovered: isHoveringOpenIcon,
-                            tooltip: store.tr("v30_open_details_action"),
-                            onHoverChange: { isHoveringOpenIcon = $0 }
-                        ) {
-                            store.openTaskModal(task.id)
-                        }
+                        .fixedSize(horizontal: true, vertical: false)
                     }
-                    .opacity(showHoverActions ? 1.0 : 0.0)
-                    .allowsHitTesting(showHoverActions)
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(alignment: .top, spacing: 12) {
+                            rowCheckboxButton
+                                .padding(.top, 1.5)
+                            titleAndSubtitleBlock(singleLineFixed: false)
+                                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                            rowHoverActionsBar
+                        }
+
+                        ThingsFlowLayout(horizontalSpacing: 6, verticalSpacing: 5) {
+                            collapsedMetadataBadgesContent
+                        }
+                        .padding(.leading, 30)
+                    }
                 }
             }
-            .fixedSize(horizontal: true, vertical: false)
         }
         .frame(maxWidth: .infinity, minHeight: 22, alignment: .leading)
         .opacity(isActivelyBlocked ? 0.62 : 1.0)
@@ -578,6 +630,61 @@ public struct TaskRowCardView: View {
                         ) { customMins in
                             store.setTaskStandaloneDuration(latestTask.id, durationMinutes: customMins)
                         }
+                    }
+                Color.clear
+                    .frame(width: 1, height: 1)
+                    .popover(isPresented: $isCollapsedTimeblockPopoverOpen) {
+                        TimeblockPopoverView(
+                            store: store,
+                            currentStartMinutes: latestTask.scheduledStartMinutes,
+                            currentDurationMinutes: latestTask.durationMinutes
+                        ) { startMins, durMins in
+                            store.setTaskTimeblock(latestTask.id, startMinutes: startMins, durationMinutes: durMins)
+                        }
+                    }
+                Color.clear
+                    .frame(width: 1, height: 1)
+                    .popover(isPresented: $isCollapsedReminderPopoverOpen) {
+                        WhenPopoverView(
+                            store: store,
+                            currentSchedule: latestTask.scheduleState,
+                            currentWhenMillis: latestTask.whenDate,
+                            currentReminderMillis: latestTask.reminderTime,
+                            onApply: applyRowWhenSelection
+                        )
+                    }
+                Color.clear
+                    .frame(width: 1, height: 1)
+                    .popover(isPresented: $isCollapsedRepeatPopoverOpen) {
+                        RepeatEditorPopoverView(store: store, currentRule: latestTask.recurrenceRule) { newRule in
+                            var copy = latestTask
+                            copy.recurrenceRule = newRule
+                            if newRule != nil && copy.whenDate == nil {
+                                copy.scheduleState = .today
+                                copy.whenDate = DateEpochConverter.startOfDayMillis(for: Date())
+                            }
+                            store.updateTask(copy)
+                        }
+                    }
+                Color.clear
+                    .frame(width: 1, height: 1)
+                    .popover(isPresented: $isCollapsedDeadlinePopoverOpen) {
+                        DeadlinePopoverView(store: store, currentDeadlineMillis: latestTask.deadline) { dl in
+                            var copy = latestTask
+                            copy.deadline = dl
+                            store.updateTask(copy)
+                        }
+                    }
+                Color.clear
+                    .frame(width: 1, height: 1)
+                    .popover(isPresented: $isRowWhenPopoverOpen) {
+                        WhenPopoverView(
+                            store: store,
+                            currentSchedule: latestTask.scheduleState,
+                            currentWhenMillis: latestTask.whenDate,
+                            currentReminderMillis: latestTask.reminderTime,
+                            onApply: applyRowWhenSelection
+                        )
                     }
                 Color.clear
                     .frame(width: 1, height: 1)
@@ -1056,13 +1163,6 @@ public struct TaskRowCardView: View {
         }
         .buttonStyle(.plain)
         .thingsTooltip("\(store.tr("action_deadline")): \(info.label)")
-        .popover(isPresented: $isCollapsedDeadlinePopoverOpen) {
-            DeadlinePopoverView(store: store, currentDeadlineMillis: latestTask.deadline) { dl in
-                var copy = latestTask
-                copy.deadline = dl
-                store.updateTask(copy)
-            }
-        }
     }
 
     private func shortTimeString(_ millis: Int64) -> String {

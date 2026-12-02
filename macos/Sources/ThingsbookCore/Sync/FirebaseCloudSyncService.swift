@@ -2768,4 +2768,83 @@ public actor FirebaseCloudSyncService {
             isDirty: false
         )
     }
+
+    // MARK: - Google Tasks Cross-Device Integration Config Sync (/users/{uid}/integrations/google_tasks)
+
+    public func fetchGoogleTasksCloudEnvelope(localOnlyMode: Bool = false) async -> GoogleTasksConfigEnvelope? {
+        guard !localOnlyMode, let current = authSession else { return nil }
+        do {
+            let validToken = try await validIdToken()
+            let config = FirebaseConfig.loadActive()
+            guard let url = URL(string: "https://firestore.googleapis.com/v1/projects/\(config.projectId)/databases/(default)/documents/users/\(current.uid)/integrations/google_tasks") else {
+                return nil
+            }
+            var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8.0)
+            req.httpMethod = "GET"
+            req.setValue("Bearer \(validToken)", forHTTPHeaderField: "Authorization")
+
+            let (data, res) = try await session.data(for: req)
+            guard let http = res as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                  let doc = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let fields = doc["fields"] as? [String: [String: Any]] else {
+                return nil
+            }
+            var unwrapped: [String: Any] = [:]
+            for (k, v) in fields {
+                if let val = Self.unwrapFirestoreValue(v) {
+                    unwrapped[k] = val
+                }
+            }
+            let rawAction = (unwrapped["postImportAction"] as? String) ?? GoogleTasksPostImportAction.complete.rawValue
+            return GoogleTasksConfigEnvelope(
+                clientId: (unwrapped["clientId"] as? String) ?? "",
+                clientSecret: (unwrapped["clientSecret"] as? String) ?? "",
+                refreshToken: (unwrapped["refreshToken"] as? String) ?? "",
+                accountEmail: (unwrapped["accountEmail"] as? String) ?? "",
+                selectedListId: (unwrapped["selectedListId"] as? String) ?? "@default",
+                selectedListTitle: (unwrapped["selectedListTitle"] as? String) ?? "",
+                autoImportToInbox: Self.asBool(unwrapped["autoImportToInbox"]),
+                postImportAction: GoogleTasksPostImportAction(rawValue: rawAction) ?? .complete,
+                importedTaskIds: Self.asStringList(unwrapped["importedTaskIds"]),
+                dismissedTaskIds: Self.asStringList(unwrapped["dismissedTaskIds"]),
+                updatedAt: Self.asInt64(unwrapped["updatedAt"]) ?? 0
+            )
+        } catch {
+            return nil
+        }
+    }
+
+    public func saveGoogleTasksCloudEnvelope(_ envelope: GoogleTasksConfigEnvelope, localOnlyMode: Bool = false) async {
+        guard !localOnlyMode, let current = authSession else { return }
+        do {
+            let validToken = try await validIdToken()
+            let config = FirebaseConfig.loadActive()
+            guard let url = URL(string: "https://firestore.googleapis.com/v1/projects/\(config.projectId)/databases/(default)/documents/users/\(current.uid)/integrations/google_tasks") else {
+                return
+            }
+            let body: [String: Any] = [
+                "fields": [
+                    "clientId": Self.fsString(envelope.clientId),
+                    "clientSecret": Self.fsString(envelope.clientSecret),
+                    "refreshToken": Self.fsString(envelope.refreshToken),
+                    "accountEmail": Self.fsString(envelope.accountEmail),
+                    "selectedListId": Self.fsString(envelope.selectedListId),
+                    "selectedListTitle": Self.fsString(envelope.selectedListTitle),
+                    "autoImportToInbox": Self.fsBool(envelope.autoImportToInbox),
+                    "postImportAction": Self.fsString(envelope.postImportAction.rawValue),
+                    "importedTaskIds": Self.fsStringArray(envelope.importedTaskIds),
+                    "dismissedTaskIds": Self.fsStringArray(envelope.dismissedTaskIds),
+                    "updatedAt": Self.fsInt(envelope.updatedAt)
+                ]
+            ]
+            var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8.0)
+            req.httpMethod = "PATCH"
+            req.setValue("Bearer \(validToken)", forHTTPHeaderField: "Authorization")
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try JSONSerialization.data(withJSONObject: body)
+            _ = try? await session.data(for: req)
+        } catch {
+            // Non-fatal
+        }
+    }
 }

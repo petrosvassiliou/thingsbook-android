@@ -34,6 +34,7 @@ import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudOff
@@ -61,6 +62,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -78,6 +80,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -85,6 +88,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.pv.thingsbook.BuildConfig
 import com.pv.thingsbook.R
+import com.pv.thingsbook.data.remote.GoogleTaskListInfo
+import com.pv.thingsbook.data.remote.GoogleTasksConfigEnvelope
+import com.pv.thingsbook.data.remote.GoogleTasksPostImportAction
 import com.pv.thingsbook.data.repository.CloudSyncStatus
 import com.pv.thingsbook.data.repository.ThingsRepository
 import com.pv.thingsbook.data.update.AppReleaseInfo
@@ -140,6 +146,14 @@ fun ThingsSettingsModal(
     onSetAreaPrivate: (String, Boolean) -> Unit = { _, _ -> },
     biometricAppLockEnabled: Boolean = false,
     onSetBiometricAppLockEnabled: (Boolean) -> Unit = {},
+    googleTasksConfig: GoogleTasksConfigEnvelope = GoogleTasksConfigEnvelope(),
+    googleTaskLists: List<GoogleTaskListInfo> = emptyList(),
+    isGoogleTasksLoading: Boolean = false,
+    googleTasksError: String? = null,
+    onConnectGoogleTasks: (String, String) -> Unit = { _, _ -> },
+    onDisconnectGoogleTasks: () -> Unit = {},
+    onRefreshGoogleTasks: () -> Unit = {},
+    onUpdateGoogleTasksSettings: (String?, String?, Boolean?, GoogleTasksPostImportAction?) -> Unit = { _, _, _, _ -> },
     autoCheckUpdatesEnabled: Boolean = true,
     includeBetaUpdates: Boolean = BuildConfig.VERSION_NAME.contains("-"),
     appUpdateState: AppUpdateUiState = AppUpdateUiState.Idle,
@@ -476,6 +490,370 @@ fun ThingsSettingsModal(
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+                HorizontalDivider(color = colors.hairlineDivider)
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // =============================================================
+                // 1b. Google Tasks → Inbox Capture Bridge (v3.8)
+                // =============================================================
+                SettingsSectionHeader(
+                    icon = Icons.Outlined.Checklist,
+                    title = stringResource(R.string.v38_gtasks_title)
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = colors.sidebarBackground,
+                    border = BorderStroke(0.75.dp, colors.hairlineDivider),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    var clientIdInput by remember(googleTasksConfig.clientId) {
+                        mutableStateOf(googleTasksConfig.clientId)
+                    }
+                    var clientSecretInput by remember(googleTasksConfig.clientSecret) {
+                        mutableStateOf(googleTasksConfig.clientSecret)
+                    }
+                    var showSetupFields by remember(googleTasksConfig.isConnected) {
+                        mutableStateOf(false)
+                    }
+                    var listDropdownExpanded by remember { mutableStateOf(false) }
+                    var afterImportExpanded by remember { mutableStateOf(false) }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.v38_gtasks_desc),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
+                                    color = colors.secondaryText
+                                )
+                                if (googleTasksConfig.isConnected && googleTasksConfig.accountEmail.isNotBlank()) {
+                                    Spacer(modifier = Modifier.height(3.dp))
+                                    Text(
+                                        text = googleTasksConfig.accountEmail,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = colors.primaryText
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            val statusColor = if (googleTasksConfig.isConnected) Color(0xFF1E9E52) else colors.secondaryText
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = statusColor.copy(alpha = 0.14f)
+                            ) {
+                                Text(
+                                    text = stringResource(
+                                        if (googleTasksConfig.isConnected) {
+                                            R.string.v38_gtasks_status_connected
+                                        } else {
+                                            R.string.v38_gtasks_status_disconnected
+                                        }
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = statusColor,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+
+                        if (googleTasksConfig.isConnected) {
+                            // Task list selector
+                            val activeListTitle = googleTaskLists
+                                .firstOrNull { it.id == googleTasksConfig.selectedListId }
+                                ?.title
+                                ?: googleTasksConfig.selectedListTitle.ifBlank {
+                                    stringResource(R.string.v38_gtasks_default_list)
+                                }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.v38_gtasks_list_label),
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                    color = colors.primaryText,
+                                    modifier = Modifier.weight(0.45f)
+                                )
+                                Box(modifier = Modifier.weight(0.55f)) {
+                                    Surface(
+                                        shape = RoundedCornerShape(9.dp),
+                                        color = colors.cardSurface,
+                                        border = BorderStroke(0.75.dp, colors.hairlineDivider),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { listDropdownExpanded = true }
+                                    ) {
+                                        Text(
+                                            text = activeListTitle,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = colors.primaryText,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                                        )
+                                    }
+                                    DropdownMenu(
+                                        expanded = listDropdownExpanded,
+                                        onDismissRequest = { listDropdownExpanded = false }
+                                    ) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.v38_gtasks_default_list)) },
+                                            onClick = {
+                                                listDropdownExpanded = false
+                                                onUpdateGoogleTasksSettings("@default", "", null, null)
+                                            }
+                                        )
+                                        googleTaskLists.forEach { item ->
+                                            DropdownMenuItem(
+                                                text = { Text(item.title) },
+                                                onClick = {
+                                                    listDropdownExpanded = false
+                                                    onUpdateGoogleTasksSettings(item.id, item.title, null, null)
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Auto-import toggle
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(R.string.v38_gtasks_auto_import_label),
+                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = colors.primaryText
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.v38_gtasks_auto_import_desc),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                        color = colors.secondaryText
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Switch(
+                                    checked = googleTasksConfig.autoImportToInbox,
+                                    onCheckedChange = { enabled ->
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onUpdateGoogleTasksSettings(null, null, enabled, null)
+                                    },
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = Color.White,
+                                        checkedTrackColor = colors.thingsBlue
+                                    )
+                                )
+                            }
+
+                            // Post-import action selector
+                            val actionLabel = when (googleTasksConfig.postImportAction) {
+                                GoogleTasksPostImportAction.COMPLETE -> stringResource(R.string.v38_gtasks_after_complete)
+                                GoogleTasksPostImportAction.DELETE -> stringResource(R.string.v38_gtasks_after_delete)
+                                GoogleTasksPostImportAction.KEEP_OPEN -> stringResource(R.string.v38_gtasks_after_keep)
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.v38_gtasks_after_import_label),
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                    color = colors.primaryText,
+                                    modifier = Modifier.weight(0.42f)
+                                )
+                                Box(modifier = Modifier.weight(0.58f)) {
+                                    Surface(
+                                        shape = RoundedCornerShape(9.dp),
+                                        color = colors.cardSurface,
+                                        border = BorderStroke(0.75.dp, colors.hairlineDivider),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { afterImportExpanded = true }
+                                    ) {
+                                        Text(
+                                            text = actionLabel,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = colors.primaryText,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                                        )
+                                    }
+                                    DropdownMenu(
+                                        expanded = afterImportExpanded,
+                                        onDismissRequest = { afterImportExpanded = false }
+                                    ) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.v38_gtasks_after_complete)) },
+                                            onClick = {
+                                                afterImportExpanded = false
+                                                onUpdateGoogleTasksSettings(null, null, null, GoogleTasksPostImportAction.COMPLETE)
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.v38_gtasks_after_delete)) },
+                                            onClick = {
+                                                afterImportExpanded = false
+                                                onUpdateGoogleTasksSettings(null, null, null, GoogleTasksPostImportAction.DELETE)
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.v38_gtasks_after_keep)) },
+                                            onClick = {
+                                                afterImportExpanded = false
+                                                onUpdateGoogleTasksSettings(null, null, null, GoogleTasksPostImportAction.KEEP_OPEN)
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Connected actions
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = { onRefreshGoogleTasks() },
+                                    enabled = !isGoogleTasksLoading,
+                                    shape = RoundedCornerShape(9.dp)
+                                ) {
+                                    if (isGoogleTasksLoading) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(14.dp),
+                                            strokeWidth = 2.dp,
+                                            color = colors.thingsBlue
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Refresh,
+                                            contentDescription = null,
+                                            tint = colors.thingsBlue,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                    }
+                                    Text(
+                                        text = stringResource(R.string.v38_gtasks_refresh_btn),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = colors.thingsBlue
+                                    )
+                                }
+
+                                OutlinedButton(
+                                    onClick = { onDisconnectGoogleTasks() },
+                                    shape = RoundedCornerShape(9.dp)
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.v38_gtasks_disconnect_btn),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = colors.deadlineUrgentRed
+                                    )
+                                }
+                            }
+                        } else {
+                            if (!showSetupFields) {
+                                Button(
+                                    onClick = { showSetupFields = true },
+                                    shape = RoundedCornerShape(9.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = colors.thingsBlue)
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.v38_gtasks_connect_btn),
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = Color.White
+                                    )
+                                }
+                            } else {
+                                Text(
+                                    text = stringResource(R.string.v38_gtasks_setup_hint),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                    color = colors.secondaryText
+                                )
+                                OutlinedTextField(
+                                    value = clientIdInput,
+                                    onValueChange = { clientIdInput = it },
+                                    label = { Text(stringResource(R.string.v38_gtasks_client_id_label)) },
+                                    placeholder = { Text(stringResource(R.string.v38_gtasks_client_id_placeholder)) },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                OutlinedTextField(
+                                    value = clientSecretInput,
+                                    onValueChange = { clientSecretInput = it },
+                                    label = { Text(stringResource(R.string.v38_gtasks_client_secret_label)) },
+                                    visualTransformation = PasswordVisualTransformation(),
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Button(
+                                        onClick = { onConnectGoogleTasks(clientIdInput, clientSecretInput) },
+                                        enabled = !isGoogleTasksLoading,
+                                        shape = RoundedCornerShape(9.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = colors.thingsBlue)
+                                    ) {
+                                        if (isGoogleTasksLoading) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(14.dp),
+                                                strokeWidth = 2.dp,
+                                                color = Color.White
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                        }
+                                        Text(
+                                            text = stringResource(R.string.v38_gtasks_connect_btn),
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = Color.White
+                                        )
+                                    }
+                                    OutlinedButton(
+                                        onClick = { showSetupFields = false },
+                                        shape = RoundedCornerShape(9.dp)
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.action_cancel),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = colors.secondaryText
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (!googleTasksError.isNullOrBlank()) {
+                            Text(
+                                text = googleTasksError,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.deadlineUrgentRed
+                            )
                         }
                     }
                 }

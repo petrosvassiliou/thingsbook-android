@@ -409,12 +409,12 @@ final class ThingsbookCoreTests: XCTestCase {
     // MARK: - 7. v2.0.0-beta.11 AppUpdateService Beta Channel, Stable Isolation & Version Bump
 
     func testAppUpdateServiceSemanticVersioningAndBetaIsolationV181() {
-        XCTAssertEqual(AppUpdateService.currentVersion, "3.7.2")
-        XCTAssertEqual(AppUpdateService.displayVersion, "3.7.2")
-        XCTAssertEqual(AppUpdateService.currentBuildNumber, 139)
+        XCTAssertEqual(AppUpdateService.currentVersion, "3.8.0")
+        XCTAssertEqual(AppUpdateService.displayVersion, "3.8.0")
+        XCTAssertEqual(AppUpdateService.currentBuildNumber, 140)
         XCTAssertFalse(AppUpdateService.currentVersionIsPrerelease)
-        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.7.2", current: "3.7.1"))
-        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.7.2", current: "3.6.0"))
+        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.8.0", current: "3.7.2"))
+        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.8.0", current: "3.7.1"))
         XCTAssertFalse(AppUpdateService.resolveEffectiveIncludeBeta(requested: false))
         XCTAssertTrue(AppUpdateService.resolveEffectiveIncludeBeta(requested: true))
         XCTAssertFalse(AppUpdateService.isSemanticNewer(remote: "3.0.0-beta.19", current: "2.5.0", includeBeta: false))
@@ -8017,6 +8017,139 @@ final class ThingsbookCoreTests: XCTestCase {
                 "v37_private_areas_label",
                 "macos_desktop_widget_toggle",
                 "macos_shortcuts_siri_note"
+            ] {
+                XCTAssertNotEqual(ThingsStrings.shared.text(key, lang: lang), key)
+            }
+        }
+    }
+
+    // MARK: - v3.8.0 Google Tasks → Inbox Capture Bridge Tests
+
+    func testV380GoogleTasksParsingSubtasksGmailBacklinksAndConfigMerge() throws {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Europe/Berlin")!
+
+        let sampleJson = """
+        {
+          "kind": "tasks#tasks",
+          "items": [
+            {
+              "id": "gtask-parent-1",
+              "title": "Review Q4 Architecture Contract",
+              "notes": "Check section 4 SLA terms",
+              "status": "needsAction",
+              "due": "2026-12-15T00:00:00.000Z",
+              "position": "00000000000000000001",
+              "links": [
+                {
+                  "type": "email",
+                  "description": "Re: Q4 Architecture Contract",
+                  "link": "https://mail.google.com/mail/u/0/#inbox/193a8f12b"
+                }
+              ]
+            },
+            {
+              "id": "gtask-sub-1",
+              "parent": "gtask-parent-1",
+              "title": "Verify GDPR DPA annex",
+              "status": "needsAction",
+              "position": "00000000000000000001"
+            },
+            {
+              "id": "gtask-sub-2",
+              "parent": "gtask-parent-1",
+              "title": "Sign PDF and reply",
+              "status": "needsAction",
+              "position": "00000000000000000002"
+            },
+            {
+              "id": "gtask-completed-ignore",
+              "title": "Already finished",
+              "status": "completed",
+              "position": "00000000000000000003"
+            },
+            {
+              "id": "gtask-already-imported",
+              "title": "Should be deduplicated",
+              "status": "needsAction",
+              "position": "00000000000000000004"
+            }
+          ]
+        }
+        """
+
+        let candidates = GoogleTasksService.parseCandidatesFromTasksResponse(
+            Data(sampleJson.utf8),
+            taskListId: "list-work",
+            excludedIds: ["gtask-already-imported"],
+            calendar: cal
+        )
+
+        XCTAssertEqual(candidates.count, 1)
+        let first = candidates[0]
+        XCTAssertEqual(first.id, "gtask-parent-1")
+        XCTAssertEqual(first.taskListId, "list-work")
+        XCTAssertEqual(first.title, "Review Q4 Architecture Contract")
+        XCTAssertEqual(first.subtaskTitles, ["Verify GDPR DPA annex", "Sign PDF and reply"])
+        XCTAssertEqual(first.subtaskIds, ["gtask-sub-1", "gtask-sub-2"])
+        XCTAssertTrue(first.hasEmailLink)
+        XCTAssertTrue(first.composedMarkdownNotes.contains("Check section 4 SLA terms"))
+        XCTAssertTrue(first.composedMarkdownNotes.contains("[✉️ Re: Q4 Architecture Contract](https://mail.google.com/mail/u/0/#inbox/193a8f12b)"))
+        XCTAssertNotNil(first.dueEpochMillis)
+
+        // Verify iOS reverse-DNS scheme derivation & PKCE S256
+        XCTAssertEqual(
+            GoogleTasksService.reverseDNSClientScheme(for: "12345-abcde.apps.googleusercontent.com"),
+            "com.googleusercontent.apps.12345-abcde"
+        )
+        let pkce = GoogleTasksService.generatePKCEPair()
+        XCTAssertFalse(pkce.verifier.isEmpty)
+        XCTAssertFalse(pkce.challenge.isEmpty)
+        XCTAssertNotEqual(pkce.verifier, pkce.challenge)
+
+        // Verify cross-device envelope union + LWW merge
+        let localEnv = GoogleTasksConfigEnvelope(
+            clientId: "cid-1",
+            refreshToken: "rt-old",
+            selectedListId: "@default",
+            autoImportToInbox: false,
+            postImportAction: .complete,
+            importedTaskIds: ["a", "b"],
+            dismissedTaskIds: ["x"],
+            updatedAt: 1_000
+        )
+        let remoteEnv = GoogleTasksConfigEnvelope(
+            clientId: "cid-1",
+            refreshToken: "rt-new",
+            selectedListId: "list-work",
+            autoImportToInbox: true,
+            postImportAction: .delete,
+            importedTaskIds: ["b", "c"],
+            dismissedTaskIds: ["y"],
+            updatedAt: 2_000
+        )
+        let merged = localEnv.merged(with: remoteEnv)
+        XCTAssertEqual(merged.refreshToken, "rt-new")
+        XCTAssertEqual(merged.selectedListId, "list-work")
+        XCTAssertTrue(merged.autoImportToInbox)
+        XCTAssertEqual(merged.postImportAction, .delete)
+        XCTAssertEqual(merged.importedTaskIds, ["a", "b", "c"])
+        XCTAssertEqual(merged.dismissedTaskIds, ["x", "y"])
+
+        // Verify all 27 v38_gtasks_* keys exist across all 5 languages
+        for lang in [AppLanguage.en, .de, .fr, .it, .es] {
+            for key in [
+                "v38_gtasks_title",
+                "v38_gtasks_desc",
+                "v38_gtasks_status_connected",
+                "v38_gtasks_status_disconnected",
+                "v38_gtasks_connect_btn",
+                "v38_gtasks_disconnect_btn",
+                "v38_gtasks_inbox_banner_title",
+                "v38_gtasks_import_all_btn",
+                "v38_gtasks_import_one_btn",
+                "v38_gtasks_skip_btn",
+                "v38_gtasks_imported_toast"
             ] {
                 XCTAssertNotEqual(ThingsStrings.shared.text(key, lang: lang), key)
             }

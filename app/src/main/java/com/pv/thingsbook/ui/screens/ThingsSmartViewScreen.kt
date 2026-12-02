@@ -117,11 +117,13 @@ import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.MailOutline
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.OpenInFull
 import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SelectAll
@@ -133,6 +135,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -151,6 +154,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.pv.thingsbook.data.remote.GoogleTaskCandidate
 import com.pv.thingsbook.data.update.AppUpdateUiState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -3582,6 +3586,9 @@ private fun ThingsMainTaskLazyList(
     ProjectDragAutoScrollEffect(controller = projectDragController, listState = listState)
 
     val activeSession = projectDragController.session
+    val googleTasksConfig by viewModel.googleTasksConfig.collectAsState()
+    val googleTaskCandidates by viewModel.googleTaskCandidates.collectAsState()
+    val isGoogleTasksLoading by viewModel.isGoogleTasksLoading.collectAsState()
     val draggedIdsSet = remember(activeSession?.draggedTaskIds, activeSession?.draggedTaskId) {
         activeSession?.effectiveTaskIds?.toHashSet().orEmpty()
     }
@@ -3626,6 +3633,25 @@ private fun ThingsMainTaskLazyList(
     ) {
         item(key = navTarget.topScrollAnchorKey()) {
             Spacer(modifier = Modifier.height(0.dp))
+        }
+
+        if (navTarget == ActiveNavigationTarget.SmartView(SmartViewType.INBOX) &&
+            googleTasksConfig.isConnected &&
+            !googleTasksConfig.autoImportToInbox &&
+            googleTaskCandidates.isNotEmpty()
+        ) {
+            item(key = "google_tasks_inbox_staging_card") {
+                GoogleTasksInboxStagingCard(
+                    candidates = googleTaskCandidates,
+                    listTitle = googleTasksConfig.selectedListTitle,
+                    isLoading = isGoogleTasksLoading,
+                    locale = activeLocale,
+                    onRefresh = { viewModel.refreshGoogleTasks(silent = false) },
+                    onImportAll = { viewModel.importAllGoogleTasks(silent = false) },
+                    onImportOne = { viewModel.importGoogleTask(it) },
+                    onDismissOne = { viewModel.dismissGoogleTaskCandidate(it) }
+                )
+            }
         }
 
         // If viewing Today and Google/Device Calendar Events are enabled, render today's events at the top only when Today has tasks
@@ -4532,6 +4558,10 @@ private fun ThingsModalsOverlay(
         val groupTodayByProjectOrArea by viewModel.groupTodayByProjectOrArea.collectAsState()
         val showPerspectivesInSidebar by viewModel.showPerspectivesInSidebar.collectAsState()
         val biometricAppLockEnabled by viewModel.biometricAppLockEnabled.collectAsState()
+        val googleTasksConfig by viewModel.googleTasksConfig.collectAsState()
+        val googleTaskLists by viewModel.googleTaskLists.collectAsState()
+        val isGoogleTasksLoading by viewModel.isGoogleTasksLoading.collectAsState()
+        val googleTasksError by viewModel.googleTasksError.collectAsState()
         ThingsSettingsModal(
             isLocalOnlyDbMode = isLocalOnlyDbMode,
             syncStatus = syncStatus,
@@ -4574,6 +4604,16 @@ private fun ThingsModalsOverlay(
             onSetAreaPrivate = { aId, isPriv -> viewModel.setAreaPrivate(aId, isPriv) },
             biometricAppLockEnabled = biometricAppLockEnabled,
             onSetBiometricAppLockEnabled = { viewModel.setBiometricAppLockEnabled(it) },
+            googleTasksConfig = googleTasksConfig,
+            googleTaskLists = googleTaskLists,
+            isGoogleTasksLoading = isGoogleTasksLoading,
+            googleTasksError = googleTasksError,
+            onConnectGoogleTasks = { cid, secret -> viewModel.connectGoogleTasks(cid, secret) },
+            onDisconnectGoogleTasks = { viewModel.disconnectGoogleTasks() },
+            onRefreshGoogleTasks = { viewModel.refreshGoogleTasks(silent = false) },
+            onUpdateGoogleTasksSettings = { lid, ltitle, autoImp, action ->
+                viewModel.updateGoogleTasksSettings(lid, ltitle, autoImp, action)
+            },
             onSetLocalOnlyDbMode = { viewModel.setLocalOnlyDbMode(it) },
             onOpenAuthAndSyncModal = {
                 viewModel.setSettingsModalOpen(false)
@@ -11019,6 +11059,222 @@ private fun formatCalendarEventTimeRange(
         startText
     }
 }.getOrDefault("")
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun GoogleTasksInboxStagingCard(
+    candidates: List<GoogleTaskCandidate>,
+    listTitle: String,
+    isLoading: Boolean,
+    locale: Locale,
+    onRefresh: () -> Unit,
+    onImportAll: () -> Unit,
+    onImportOne: (GoogleTaskCandidate) -> Unit,
+    onDismissOne: (GoogleTaskCandidate) -> Unit
+) {
+    val colors = ThingsTheme.colors
+    var expanded by remember { mutableStateOf(true) }
+    val zone = remember { ZoneId.systemDefault() }
+    val dateFmt = remember(locale) { DateTimeFormatter.ofPattern("d MMM", locale) }
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = colors.thingsBlue.copy(alpha = 0.06f),
+        border = BorderStroke(0.85.dp, colors.thingsBlue.copy(alpha = 0.24f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { expanded = !expanded }
+                        .padding(vertical = 2.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Checklist,
+                        contentDescription = null,
+                        tint = colors.thingsBlue,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.v38_gtasks_inbox_banner_title, candidates.size),
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                        color = colors.primaryText
+                    )
+                    if (listTitle.isNotBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = colors.cardSurface
+                        ) {
+                            Text(
+                                text = listTitle,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = colors.secondaryText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                    Icon(
+                        imageVector = if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                        contentDescription = null,
+                        tint = colors.secondaryText,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    IconButton(
+                        onClick = onRefresh,
+                        enabled = !isLoading,
+                        modifier = Modifier.size(30.dp)
+                    ) {
+                        if (isLoading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(14.dp),
+                                strokeWidth = 2.dp,
+                                color = colors.thingsBlue
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Outlined.Refresh,
+                                contentDescription = stringResource(R.string.v38_gtasks_refresh_btn),
+                                tint = colors.secondaryText,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+
+                    Button(
+                        onClick = onImportAll,
+                        shape = RoundedCornerShape(9.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.thingsBlue)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.v38_gtasks_import_all_btn),
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = Color.White
+                        )
+                    }
+                }
+            }
+
+            if (expanded) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    candidates.take(10).forEach { candidate ->
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = colors.cardSurface,
+                            border = BorderStroke(0.6.dp, colors.hairlineDivider),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Text(
+                                        text = candidate.title,
+                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                        color = colors.primaryText,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (candidate.hasEmailLink || candidate.subtaskTitles.isNotEmpty() || candidate.dueEpochMillis != null) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            if (candidate.hasEmailLink) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.MailOutline,
+                                                    contentDescription = null,
+                                                    tint = colors.thingsBlue,
+                                                    modifier = Modifier.size(13.dp)
+                                                )
+                                            }
+                                            if (candidate.subtaskTitles.isNotEmpty()) {
+                                                Text(
+                                                    text = "☑ ${candidate.subtaskTitles.size}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = colors.secondaryText
+                                                )
+                                            }
+                                            if (candidate.dueEpochMillis != null) {
+                                                val dueText = runCatching {
+                                                    Instant.ofEpochMilli(candidate.dueEpochMillis).atZone(zone).format(dateFmt)
+                                                }.getOrDefault("")
+                                                if (dueText.isNotBlank()) {
+                                                    Text(
+                                                        text = dueText,
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                        color = colors.deadlineUrgentRed
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = colors.thingsBlue.copy(alpha = 0.12f),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { onImportOne(candidate) }
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.v38_gtasks_import_one_btn),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = colors.thingsBlue,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    )
+                                }
+
+                                IconButton(
+                                    onClick = { onDismissOne(candidate) },
+                                    modifier = Modifier.size(26.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Close,
+                                        contentDescription = stringResource(R.string.v38_gtasks_skip_btn),
+                                        tint = colors.secondaryText,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
 
 

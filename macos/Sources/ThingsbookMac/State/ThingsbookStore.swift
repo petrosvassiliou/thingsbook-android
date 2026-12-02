@@ -90,6 +90,9 @@ public final class ThingsbookStore: ObservableObject {
             if isTimelineFullScreen {
                 isTimelineFullScreen = false
             }
+            if selectedDestination == .smartView(.inbox) {
+                refreshGoogleTasks(silent: true)
+            }
         }
     }
     @Published public var areas: [Area] = []
@@ -344,6 +347,13 @@ public final class ThingsbookStore: ObservableObject {
     @Published public var updatePhase: MacInAppUpdatePhase = .idle
     @Published public var toastMessage: String? = nil
 
+    // Google Tasks Inbox Capture Bridge state
+    @Published public var googleTasksConfig: GoogleTasksConfigEnvelope = GoogleTasksService.loadLocalConfig()
+    @Published public var googleTaskLists: [GoogleTaskListInfo] = []
+    @Published public var googleTaskCandidates: [GoogleTaskCandidate] = []
+    @Published public var isGoogleTasksLoading: Bool = false
+    @Published public var googleTasksError: String? = nil
+
     // Backup password prompt state
     @Published public var pendingEncryptedBackupData: Data? = nil
     @Published public var isBackupPasswordSheetPresented = false
@@ -415,6 +425,11 @@ public final class ThingsbookStore: ObservableObject {
         self.availableUpdate = primary.availableUpdate
         self.updatePhase = primary.updatePhase
         self.focusTimer = primary.focusTimer
+        self.googleTasksConfig = primary.googleTasksConfig
+        self.googleTaskLists = primary.googleTaskLists
+        self.googleTaskCandidates = primary.googleTaskCandidates
+        self.isGoogleTasksLoading = primary.isGoogleTasksLoading
+        self.googleTasksError = primary.googleTasksError
 
         reloadSnapshot()
 
@@ -463,6 +478,23 @@ public final class ThingsbookStore: ObservableObject {
                     self?.isLocked = locked
                 }
             }
+            .store(in: &mirroredStateCancellables)
+
+        primary.$googleTasksConfig
+            .dropFirst()
+            .sink { [weak self] cfg in self?.googleTasksConfig = cfg }
+            .store(in: &mirroredStateCancellables)
+        primary.$googleTaskLists
+            .dropFirst()
+            .sink { [weak self] lists in self?.googleTaskLists = lists }
+            .store(in: &mirroredStateCancellables)
+        primary.$googleTaskCandidates
+            .dropFirst()
+            .sink { [weak self] items in self?.googleTaskCandidates = items }
+            .store(in: &mirroredStateCancellables)
+        primary.$isGoogleTasksLoading
+            .dropFirst()
+            .sink { [weak self] loading in self?.isGoogleTasksLoading = loading }
             .store(in: &mirroredStateCancellables)
 
         primary.$syncSnapshot
@@ -560,6 +592,7 @@ public final class ThingsbookStore: ObservableObject {
         setupMidnightObserver()
         setupCloudSyncLifecycleObservers()
         setupBackgroundUpdateObserver()
+        refreshGoogleTasks(silent: true)
         externalDbMutationObserver = DistributedNotificationCenter.default().addObserver(
             forName: NSNotification.Name(ThingsSQLiteDatabase.externalDatabaseDidMutateNotification),
             object: nil,
@@ -4721,6 +4754,284 @@ public final class ThingsbookStore: ObservableObject {
             }
         default:
             break
+        }
+    }
+
+    // MARK: - Google Tasks Inbox Capture Bridge
+
+    public func connectGoogleTasks(clientId: String, clientSecret: String) {
+        if let primary = primaryStore {
+            primary.connectGoogleTasks(clientId: clientId, clientSecret: clientSecret)
+            return
+        }
+        let cleanId = clientId.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanSecret = clientSecret.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanId.isEmpty else {
+            googleTasksError = tr("v38_gtasks_err_missing_client_id")
+            showToast(tr("v38_gtasks_err_missing_client_id"))
+            return
+        }
+
+        isGoogleTasksLoading = true
+        googleTasksError = nil
+
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                let auth = try await GoogleTasksService.shared.authorizeInteractively(
+                    clientId: cleanId,
+                    clientSecret: cleanSecret
+                )
+                let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+                var next = self.googleTasksConfig
+                next.clientId = cleanId
+                next.clientSecret = cleanSecret
+                next.refreshToken = auth.refreshToken
+                next.accountEmail = auth.email
+                next.updatedAt = nowMs
+                self.googleTasksConfig = next
+                GoogleTasksService.saveLocalConfig(next)
+                await self.cloudSync.saveGoogleTasksCloudEnvelope(next, localOnlyMode: self.preferences.localOnlyDbMode)
+                self.showToast(self.tr("v38_gtasks_connected_toast"))
+                self.isGoogleTasksLoading = false
+                self.refreshGoogleTasks(silent: true)
+            } catch GoogleTasksError.authorizationCancelled {
+                self.isGoogleTasksLoading = false
+            } catch {
+                self.isGoogleTasksLoading = false
+                self.googleTasksError = error.localizedDescription
+                self.showToast(error.localizedDescription)
+            }
+        }
+    }
+
+    public func disconnectGoogleTasks() {
+        if let primary = primaryStore {
+            primary.disconnectGoogleTasks()
+            return
+        }
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        var cleared = googleTasksConfig
+        cleared.refreshToken = ""
+        cleared.accountEmail = ""
+        cleared.updatedAt = nowMs
+        googleTasksConfig = cleared
+        googleTaskLists = []
+        googleTaskCandidates = []
+        googleTasksError = nil
+        GoogleTasksService.saveLocalConfig(cleared)
+        Task {
+            await GoogleTasksService.shared.invalidateAccessToken()
+            await cloudSync.saveGoogleTasksCloudEnvelope(cleared, localOnlyMode: preferences.localOnlyDbMode)
+        }
+        showToast(tr("v38_gtasks_disconnected_toast"))
+    }
+
+    public func updateGoogleTasksSettings(
+        selectedListId: String? = nil,
+        selectedListTitle: String? = nil,
+        autoImportToInbox: Bool? = nil,
+        postImportAction: GoogleTasksPostImportAction? = nil
+    ) {
+        if let primary = primaryStore {
+            primary.updateGoogleTasksSettings(
+                selectedListId: selectedListId,
+                selectedListTitle: selectedListTitle,
+                autoImportToInbox: autoImportToInbox,
+                postImportAction: postImportAction
+            )
+            return
+        }
+        var next = googleTasksConfig
+        var listChanged = false
+        if let selectedListId {
+            let clean = selectedListId.trimmingCharacters(in: .whitespacesAndNewlines)
+            let resolved = clean.isEmpty ? "@default" : clean
+            if next.selectedListId != resolved {
+                next.selectedListId = resolved
+                listChanged = true
+            }
+        }
+        if let selectedListTitle {
+            next.selectedListTitle = selectedListTitle
+        }
+        if let autoImportToInbox {
+            next.autoImportToInbox = autoImportToInbox
+        }
+        if let postImportAction {
+            next.postImportAction = postImportAction
+        }
+        next.updatedAt = Int64(Date().timeIntervalSince1970 * 1000)
+        googleTasksConfig = next
+        GoogleTasksService.saveLocalConfig(next)
+        let localOnly = preferences.localOnlyDbMode
+        Task {
+            await cloudSync.saveGoogleTasksCloudEnvelope(next, localOnlyMode: localOnly)
+        }
+        if listChanged || next.autoImportToInbox {
+            refreshGoogleTasks(silent: true)
+        }
+    }
+
+    public func refreshGoogleTasks(silent: Bool = false) {
+        if let primary = primaryStore {
+            primary.refreshGoogleTasks(silent: silent)
+            return
+        }
+        guard !isGoogleTasksLoading else { return }
+        let localOnly = preferences.localOnlyDbMode
+
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            if !silent {
+                self.isGoogleTasksLoading = true
+                self.googleTasksError = nil
+            }
+            if let remoteEnv = await self.cloudSync.fetchGoogleTasksCloudEnvelope(localOnlyMode: localOnly) {
+                let merged = self.googleTasksConfig.merged(with: remoteEnv)
+                if merged != self.googleTasksConfig {
+                    self.googleTasksConfig = merged
+                    GoogleTasksService.saveLocalConfig(merged)
+                }
+            }
+
+            let cfg = self.googleTasksConfig
+            guard cfg.isConnected else {
+                self.isGoogleTasksLoading = false
+                self.googleTaskCandidates = []
+                return
+            }
+
+            self.isGoogleTasksLoading = true
+            do {
+                async let fetchedLists = GoogleTasksService.shared.fetchTaskLists(config: cfg)
+                async let fetchedCandidates = GoogleTasksService.shared.fetchPendingCandidates(config: cfg)
+                let (lists, candidates) = try await (fetchedLists, fetchedCandidates)
+                self.googleTaskLists = lists
+                self.googleTaskCandidates = candidates
+                self.googleTasksError = nil
+                self.isGoogleTasksLoading = false
+
+                if self.googleTasksConfig.autoImportToInbox && !candidates.isEmpty {
+                    self.importAllGoogleTasks(silent: silent)
+                }
+            } catch {
+                self.isGoogleTasksLoading = false
+                if !silent {
+                    self.googleTasksError = error.localizedDescription
+                    self.showToast(error.localizedDescription)
+                }
+            }
+        }
+    }
+
+    public func importGoogleTask(_ candidate: GoogleTaskCandidate, showToastFeedback: Bool = true) {
+        if let primary = primaryStore {
+            primary.importGoogleTask(candidate, showToastFeedback: showToastFeedback)
+            return
+        }
+        guard let created = try? database.createTask(
+            title: candidate.title,
+            notes: candidate.composedMarkdownNotes,
+            scheduleState: .inbox,
+            deadline: candidate.dueEpochMillis
+        ) else {
+            return
+        }
+        for subTitle in candidate.subtaskTitles {
+            _ = try? database.addChecklistItem(taskId: created.id, title: subTitle)
+        }
+
+        var next = googleTasksConfig
+        next.importedTaskIds = GoogleTasksConfigEnvelope.capDeduplicated(
+            next.importedTaskIds + [candidate.id] + candidate.subtaskIds,
+            limit: 2_000
+        )
+        next.updatedAt = Int64(Date().timeIntervalSince1970 * 1000)
+        googleTasksConfig = next
+        GoogleTasksService.saveLocalConfig(next)
+        googleTaskCandidates.removeAll { $0.id == candidate.id }
+
+        let localOnly = preferences.localOnlyDbMode
+        Task {
+            try? await GoogleTasksService.shared.applyPostImportAction(candidate: candidate, config: next)
+            await cloudSync.saveGoogleTasksCloudEnvelope(next, localOnlyMode: localOnly)
+        }
+
+        reloadSnapshot()
+        scheduleCloudSyncDebounced()
+        if showToastFeedback {
+            showToast(trf("v38_gtasks_imported_toast", 1))
+        }
+    }
+
+    public func importAllGoogleTasks(silent: Bool = false) {
+        if let primary = primaryStore {
+            primary.importAllGoogleTasks(silent: silent)
+            return
+        }
+        let batch = googleTaskCandidates
+        guard !batch.isEmpty else { return }
+
+        var newlyImportedIds: [String] = []
+        var importedCount = 0
+        for candidate in batch {
+            if let created = try? database.createTask(
+                title: candidate.title,
+                notes: candidate.composedMarkdownNotes,
+                scheduleState: .inbox,
+                deadline: candidate.dueEpochMillis
+            ) {
+                for subTitle in candidate.subtaskTitles {
+                    _ = try? database.addChecklistItem(taskId: created.id, title: subTitle)
+                }
+                newlyImportedIds.append(candidate.id)
+                newlyImportedIds.append(contentsOf: candidate.subtaskIds)
+                importedCount += 1
+            }
+        }
+        guard importedCount > 0 else { return }
+
+        var next = googleTasksConfig
+        next.importedTaskIds = GoogleTasksConfigEnvelope.capDeduplicated(
+            next.importedTaskIds + newlyImportedIds,
+            limit: 2_000
+        )
+        next.updatedAt = Int64(Date().timeIntervalSince1970 * 1000)
+        googleTasksConfig = next
+        GoogleTasksService.saveLocalConfig(next)
+        googleTaskCandidates.removeAll()
+
+        let localOnly = preferences.localOnlyDbMode
+        Task {
+            for candidate in batch {
+                try? await GoogleTasksService.shared.applyPostImportAction(candidate: candidate, config: next)
+            }
+            await cloudSync.saveGoogleTasksCloudEnvelope(next, localOnlyMode: localOnly)
+        }
+
+        reloadSnapshot()
+        scheduleCloudSyncDebounced()
+        showToast(trf("v38_gtasks_imported_toast", importedCount))
+    }
+
+    public func dismissGoogleTaskCandidate(_ candidate: GoogleTaskCandidate) {
+        if let primary = primaryStore {
+            primary.dismissGoogleTaskCandidate(candidate)
+            return
+        }
+        var next = googleTasksConfig
+        next.dismissedTaskIds = GoogleTasksConfigEnvelope.capDeduplicated(
+            next.dismissedTaskIds + [candidate.id],
+            limit: 1_000
+        )
+        next.updatedAt = Int64(Date().timeIntervalSince1970 * 1000)
+        googleTasksConfig = next
+        GoogleTasksService.saveLocalConfig(next)
+        googleTaskCandidates.removeAll { $0.id == candidate.id }
+        let localOnly = preferences.localOnlyDbMode
+        Task {
+            await cloudSync.saveGoogleTasksCloudEnvelope(next, localOnlyMode: localOnly)
         }
     }
 }

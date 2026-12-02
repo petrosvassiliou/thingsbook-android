@@ -19,6 +19,11 @@ public struct SettingsWindowView: View {
     @State private var customApiKey = ""
     @State private var customAppId = ""
 
+    // Google Tasks OAuth form state
+    @State private var gtasksClientIdInput = ""
+    @State private var gtasksClientSecretInput = ""
+    @State private var showGtasksSetupDetails = false
+
     // Backup encryption password
     @State private var protectBackupWithPassword = false
     @State private var backupPassword = ""
@@ -842,8 +847,214 @@ public struct SettingsWindowView: View {
                 .font(.system(size: 12, weight: .medium))
                 .padding(12)
                 .thingsCardSurface(cornerRadius: 11)
+
+                // Google Tasks Inbox Capture Bridge Card
+                googleTasksSettingsCard
             }
             .padding(6)
+        }
+    }
+
+    private var googleTasksSettingsCard: some View {
+        let cfg = store.googleTasksConfig
+        return VStack(alignment: .leading, spacing: 11) {
+            HStack(spacing: 10) {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(cfg.isConnected ? ThingsMacPalette.logbookGreen : ThingsMacPalette.accentBlue)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 8) {
+                        Text(store.tr("v38_gtasks_title"))
+                            .font(.system(size: 14, weight: .semibold))
+
+                        let statusLabel = cfg.isConnected
+                            ? store.trf(
+                                "v38_gtasks_status_connected",
+                                cfg.accountEmail.isEmpty ? "Google" : cfg.accountEmail
+                            )
+                            : store.tr("v38_gtasks_status_disconnected")
+                        Text(statusLabel)
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(cfg.isConnected ? ThingsMacPalette.logbookGreen : .secondary)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(
+                                Capsule().fill(
+                                    (cfg.isConnected ? ThingsMacPalette.logbookGreen : Color.secondary)
+                                        .opacity(0.12)
+                                )
+                            )
+                    }
+                    Text(store.tr("v38_gtasks_desc"))
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                }
+
+                Spacer()
+
+                if cfg.isConnected {
+                    Button {
+                        store.refreshGoogleTasks(silent: false)
+                    } label: {
+                        if store.isGoogleTasksLoading {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Image(systemName: "arrow.clockwise")
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .thingsTooltip(store.tr("v38_gtasks_refresh_btn"))
+
+                    Button(role: .destructive) {
+                        store.disconnectGoogleTasks()
+                    } label: {
+                        Text(store.tr("v38_gtasks_disconnect_btn"))
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+            }
+
+            if cfg.isConnected {
+                Divider()
+
+                HStack(spacing: 10) {
+                    Text(store.tr("v38_gtasks_list_label"))
+                        .font(.system(size: 12, weight: .medium))
+                    Spacer()
+                    Picker("", selection: Binding(
+                        get: { cfg.selectedListId },
+                        set: { nextId in
+                            let matchedTitle = store.googleTaskLists.first(where: { $0.id == nextId })?.title ?? ""
+                            store.updateGoogleTasksSettings(selectedListId: nextId, selectedListTitle: matchedTitle)
+                        }
+                    )) {
+                        if store.googleTaskLists.isEmpty {
+                            Text(cfg.selectedListTitle.isEmpty ? store.tr("v38_gtasks_default_list") : cfg.selectedListTitle)
+                                .tag(cfg.selectedListId)
+                        } else {
+                            ForEach(store.googleTaskLists) { list in
+                                Text(list.title).tag(list.id)
+                            }
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(maxWidth: 240)
+                }
+
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(store.tr("v38_gtasks_auto_import_label"))
+                            .font(.system(size: 12, weight: .medium))
+                        Text(store.tr("v38_gtasks_auto_import_desc"))
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Toggle("", isOn: Binding(
+                        get: { cfg.autoImportToInbox },
+                        set: { enabled in
+                            store.updateGoogleTasksSettings(autoImportToInbox: enabled)
+                        }
+                    ))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                }
+
+                HStack(spacing: 10) {
+                    Text(store.tr("v38_gtasks_after_import_label"))
+                        .font(.system(size: 12, weight: .medium))
+                    Spacer()
+                    Picker("", selection: Binding(
+                        get: { cfg.postImportAction },
+                        set: { nextAction in
+                            store.updateGoogleTasksSettings(postImportAction: nextAction)
+                        }
+                    )) {
+                        Text(store.tr("v38_gtasks_after_complete")).tag(GoogleTasksPostImportAction.complete)
+                        Text(store.tr("v38_gtasks_after_delete")).tag(GoogleTasksPostImportAction.delete)
+                        Text(store.tr("v38_gtasks_after_keep")).tag(GoogleTasksPostImportAction.keepOpen)
+                    }
+                    .labelsHidden()
+                    .frame(maxWidth: 240)
+                }
+
+                if !store.googleTaskCandidates.isEmpty {
+                    HStack {
+                        Text(store.trf("v38_gtasks_inbox_banner_title", store.googleTaskCandidates.count))
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(ThingsMacPalette.accentBlue)
+                        Spacer()
+                        Button(store.tr("v38_gtasks_import_all_btn")) {
+                            store.importAllGoogleTasks(silent: false)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                    }
+                }
+            } else {
+                DisclosureGroup(store.tr("v38_gtasks_connect_btn"), isExpanded: $showGtasksSetupDetails) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(store.tr("v38_gtasks_setup_hint"))
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+
+                        Text(store.tr("v38_gtasks_client_id_label"))
+                            .font(.system(size: 11.5, weight: .medium))
+                        TextField(store.tr("v38_gtasks_client_id_placeholder"), text: $gtasksClientIdInput)
+                            .textFieldStyle(.roundedBorder)
+
+                        Text(store.tr("v38_gtasks_client_secret_label"))
+                            .font(.system(size: 11.5, weight: .medium))
+                        SecureField("", text: $gtasksClientSecretInput)
+                            .textFieldStyle(.roundedBorder)
+
+                        if let err = store.googleTasksError, !err.isEmpty {
+                            Text(err)
+                                .font(.system(size: 11))
+                                .foregroundStyle(ThingsMacPalette.deadlineCrimson)
+                        }
+
+                        HStack {
+                            Button {
+                                store.connectGoogleTasks(
+                                    clientId: gtasksClientIdInput,
+                                    clientSecret: gtasksClientSecretInput
+                                )
+                            } label: {
+                                HStack(spacing: 6) {
+                                    if store.isGoogleTasksLoading {
+                                        ProgressView().controlSize(.small)
+                                    } else {
+                                        Image(systemName: "person.badge.key.fill")
+                                    }
+                                    Text(store.tr("v38_gtasks_connect_btn"))
+                                }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.small)
+                            .disabled(store.isGoogleTasksLoading)
+
+                            Spacer()
+                        }
+                    }
+                    .padding(.top, 8)
+                }
+                .font(.system(size: 12, weight: .semibold))
+            }
+        }
+        .padding(14)
+        .thingsCardSurface(cornerRadius: 11)
+        .onAppear {
+            if gtasksClientIdInput.isEmpty && !cfg.clientId.isEmpty {
+                gtasksClientIdInput = cfg.clientId
+            }
+            if gtasksClientSecretInput.isEmpty && !cfg.clientSecret.isEmpty {
+                gtasksClientSecretInput = cfg.clientSecret
+            }
+            store.refreshGoogleTasks(silent: true)
         }
     }
 

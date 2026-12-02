@@ -14,6 +14,7 @@ public struct SmartViewCanvas: View {
     @State private var renameHeadingText = ""
     @State private var showProjectLoggedItems = false
     @State private var isExternalCanvasDropTargeted = false
+    @State private var isGoogleTasksStagingExpanded = true
     @FocusState private var isRenameHeadingFocused: Bool
 
     public init(store: ThingsbookStore, isInspectorOpen: Bool = false) {
@@ -183,6 +184,9 @@ public struct SmartViewCanvas: View {
 
             switch view {
             case .inbox:
+                if store.googleTasksConfig.isConnected && !store.googleTasksConfig.autoImportToInbox && !store.googleTaskCandidates.isEmpty {
+                    googleTasksInboxStagingCard
+                }
                 let list = store.filterTasksByActiveTag(store.inboxTasks)
                 if list.isEmpty {
                     emptyPlaceholder(icon: "tray", text: store.tr("empty_inbox"))
@@ -221,6 +225,155 @@ public struct SmartViewCanvas: View {
         }
     }
 
+    private var googleTasksInboxStagingCard: some View {
+        let candidates = store.googleTaskCandidates
+        let dateFormatter: DateFormatter = {
+            let df = DateFormatter()
+            df.locale = Locale(identifier: store.preferences.language.resolvedCode)
+            df.setLocalizedDateFormatFromTemplate("EEEdMMM")
+            return df
+        }()
+
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Button {
+                    withAnimation(.spring(response: 0.22, dampingFraction: 0.88)) {
+                        isGoogleTasksStagingExpanded.toggle()
+                    }
+                } label: {
+                    HStack(spacing: 7) {
+                        Image(systemName: "checkmark.circle.badge.questionmark")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(ThingsMacPalette.accentBlue)
+
+                        Text(store.trf("v38_gtasks_inbox_banner_title", candidates.count))
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(.primary)
+
+                        if !store.googleTasksConfig.selectedListTitle.isEmpty {
+                            Text(store.googleTasksConfig.selectedListTitle)
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(Capsule().fill(Color.primary.opacity(0.06)))
+                        }
+
+                        Image(systemName: isGoogleTasksStagingExpanded ? "chevron.down" : "chevron.right")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .buttonStyle(.plain)
+
+                Spacer()
+
+                Button {
+                    store.refreshGoogleTasks(silent: false)
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 24, height: 24)
+                }
+                .buttonStyle(.plain)
+                .thingsTooltip(store.tr("v38_gtasks_refresh_btn"))
+
+                Button {
+                    store.importAllGoogleTasks(silent: false)
+                } label: {
+                    Label(store.tr("v38_gtasks_import_all_btn"), systemImage: "tray.and.arrow.down.fill")
+                        .font(.system(size: 11.5, weight: .semibold))
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(ThingsMacPalette.accentBlue)
+                .controlSize(.small)
+            }
+
+            if isGoogleTasksStagingExpanded {
+                VStack(spacing: 5) {
+                    ForEach(candidates.prefix(10)) { item in
+                        HStack(spacing: 8) {
+                            Image(systemName: "circle.dashed")
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundStyle(ThingsMacPalette.accentBlue)
+
+                            Text(item.title)
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+
+                            if item.hasEmailLink {
+                                Image(systemName: "envelope.fill")
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(ThingsMacPalette.accentBlue)
+                            }
+
+                            if !item.subtaskTitles.isEmpty {
+                                HStack(spacing: 3) {
+                                    Image(systemName: "checklist")
+                                        .font(.system(size: 9.5))
+                                    Text("\(item.subtaskTitles.count)")
+                                        .font(.system(size: 10, weight: .semibold, design: .rounded))
+                                }
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 5.5)
+                                .padding(.vertical, 1.5)
+                                .background(Capsule().fill(Color.primary.opacity(0.06)))
+                            }
+
+                            if let dueMs = item.dueEpochMillis {
+                                Text(dateFormatter.string(from: Date(timeIntervalSince1970: Double(dueMs) / 1000.0)))
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .foregroundStyle(ThingsMacPalette.deadlineCrimson)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 1.5)
+                                    .background(Capsule().fill(ThingsMacPalette.deadlineCrimson.opacity(0.11)))
+                            }
+
+                            Spacer(minLength: 4)
+
+                            Button {
+                                store.importGoogleTask(item)
+                            } label: {
+                                Text(store.tr("v38_gtasks_import_one_btn"))
+                                    .font(.system(size: 11, weight: .semibold))
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
+
+                            Button {
+                                store.dismissGoogleTaskCandidate(item)
+                            } label: {
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 9.5, weight: .bold))
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 20, height: 20)
+                            }
+                            .buttonStyle(.plain)
+                            .thingsTooltip(store.tr("v38_gtasks_skip_btn"))
+                        }
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 6)
+                        .background(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(Color.primary.opacity(0.035))
+                        )
+                    }
+                }
+            }
+        }
+        .padding(12)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(ThingsMacPalette.accentBlue.opacity(0.055))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(ThingsMacPalette.accentBlue.opacity(0.22), lineWidth: 1)
+                )
+        )
+    }
+
     private func smartViewTitleCluster(_ view: SmartView) -> some View {
         HStack(alignment: .center, spacing: 12) {
             Image(systemName: view.sfSymbol)
@@ -237,6 +390,27 @@ public struct SmartViewCanvas: View {
                     todayCapacityBadge(cap.pillText)
                 }
                 planMyDayShortcutPill
+            } else if view == .inbox && store.googleTasksConfig.isConnected {
+                Button {
+                    store.refreshGoogleTasks(silent: false)
+                } label: {
+                    HStack(spacing: 5) {
+                        if store.isGoogleTasksLoading {
+                            ProgressView().controlSize(.mini)
+                        } else {
+                            Image(systemName: "arrow.triangle.2.circlepath")
+                                .font(.system(size: 10.5, weight: .semibold))
+                        }
+                        Text(store.tr("v38_gtasks_title"))
+                            .font(.system(size: 11, weight: .semibold))
+                    }
+                    .foregroundStyle(ThingsMacPalette.accentBlue)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 3.5)
+                    .background(Capsule().fill(ThingsMacPalette.accentBlue.opacity(0.11)))
+                }
+                .buttonStyle(.plain)
+                .thingsTooltip(store.tr("v38_gtasks_refresh_btn"))
             } else if view == .logbook {
                 let focused7d = store.logbookFocusedMinutesLast7Days
                 if focused7d > 0 {

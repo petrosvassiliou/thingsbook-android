@@ -15,6 +15,8 @@ import androidx.room.withTransaction
 import com.pv.thingsbook.data.local.ThingsDatabase
 import com.pv.thingsbook.data.local.entity.TaskEntity
 import com.pv.thingsbook.data.notifications.ReminderScheduler
+import com.pv.thingsbook.data.remote.GoogleTasksConfigEnvelope
+import com.pv.thingsbook.data.remote.GoogleTasksPostImportAction
 import com.pv.thingsbook.data.remote.dto.AreaFirestoreDto
 import com.pv.thingsbook.data.remote.dto.AttachmentFirestoreDto
 import com.pv.thingsbook.data.remote.dto.ChecklistItemFirestoreDto
@@ -2791,6 +2793,80 @@ class SyncRepository @Inject constructor(
         val loserIds: List<String>,
         val winnerEnrichments: List<RecurringWinnerEnrichment>
     )
+
+    suspend fun fetchGoogleTasksCloudEnvelope(): GoogleTasksConfigEnvelope? {
+        if (isLocalOnlyDbModeEnabled()) return null
+        val uid = runCatching { firebaseAuth.currentUser?.uid }.getOrNull()?.takeIf { it.isNotBlank() }
+            ?: runCatching {
+                context.syncDataStore.data.catch { emit(emptyPreferences()) }.first()[KEY_ACTIVE_USER_ID]
+            }.getOrNull()?.takeIf { it.isNotBlank() }
+            ?: return null
+        return runCatchingCancellable {
+            val snap = withTimeoutOrNull(8_000L) {
+                firestore.collection("users")
+                    .document(uid)
+                    .collection("integrations")
+                    .document("google_tasks")
+                    .get()
+                    .await()
+            } ?: return@runCatchingCancellable null
+            if (!snap.exists()) return@runCatchingCancellable null
+            val data = snap.data ?: return@runCatchingCancellable null
+            val importedRaw = (data["importedTaskIds"] as? List<*>)?.mapNotNull { it?.toString() }.orEmpty()
+            val dismissedRaw = (data["dismissedTaskIds"] as? List<*>)?.mapNotNull { it?.toString() }.orEmpty()
+            val updatedAtVal = when (val u = data["updatedAt"]) {
+                is Number -> u.toLong()
+                is String -> u.toLongOrNull() ?: 0L
+                else -> 0L
+            }
+            GoogleTasksConfigEnvelope(
+                clientId = (data["clientId"] as? String).orEmpty(),
+                clientSecret = (data["clientSecret"] as? String).orEmpty(),
+                refreshToken = (data["refreshToken"] as? String).orEmpty(),
+                accountEmail = (data["accountEmail"] as? String).orEmpty(),
+                selectedListId = (data["selectedListId"] as? String)?.ifBlank { "@default" } ?: "@default",
+                selectedListTitle = (data["selectedListTitle"] as? String).orEmpty(),
+                autoImportToInbox = (data["autoImportToInbox"] as? Boolean) == true,
+                postImportAction = GoogleTasksPostImportAction.fromWire(data["postImportAction"] as? String),
+                importedTaskIds = importedRaw,
+                dismissedTaskIds = dismissedRaw,
+                updatedAt = updatedAtVal
+            ).normalized()
+        }.getOrNull()
+    }
+
+    suspend fun saveGoogleTasksCloudEnvelope(envelope: GoogleTasksConfigEnvelope) {
+        if (isLocalOnlyDbModeEnabled()) return
+        val uid = runCatching { firebaseAuth.currentUser?.uid }.getOrNull()?.takeIf { it.isNotBlank() }
+            ?: runCatching {
+                context.syncDataStore.data.catch { emit(emptyPreferences()) }.first()[KEY_ACTIVE_USER_ID]
+            }.getOrNull()?.takeIf { it.isNotBlank() }
+            ?: return
+        val clean = envelope.normalized()
+        runCatchingCancellable {
+            val payload = mapOf(
+                "clientId" to clean.clientId,
+                "clientSecret" to clean.clientSecret,
+                "refreshToken" to clean.refreshToken,
+                "accountEmail" to clean.accountEmail,
+                "selectedListId" to clean.selectedListId,
+                "selectedListTitle" to clean.selectedListTitle,
+                "autoImportToInbox" to clean.autoImportToInbox,
+                "postImportAction" to clean.postImportAction.wireValue,
+                "importedTaskIds" to clean.importedTaskIds,
+                "dismissedTaskIds" to clean.dismissedTaskIds,
+                "updatedAt" to clean.updatedAt
+            )
+            withTimeoutOrNull(8_000L) {
+                firestore.collection("users")
+                    .document(uid)
+                    .collection("integrations")
+                    .document("google_tasks")
+                    .set(payload)
+                    .await()
+            }
+        }
+    }
 
     companion object {
         const val MAX_INLINE_SYNC_BYTES = 700_000L

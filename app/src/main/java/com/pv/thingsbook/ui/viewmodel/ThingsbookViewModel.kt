@@ -28,6 +28,11 @@ import com.pv.thingsbook.data.external.ExternalProjectCodec
 import com.pv.thingsbook.data.local.ThingsDatabase
 import com.pv.thingsbook.data.notifications.DailyDigestConfig
 import com.pv.thingsbook.data.notifications.ReminderScheduler
+import com.pv.thingsbook.data.remote.GoogleTaskCandidate
+import com.pv.thingsbook.data.remote.GoogleTaskListInfo
+import com.pv.thingsbook.data.remote.GoogleTasksConfigEnvelope
+import com.pv.thingsbook.data.remote.GoogleTasksPostImportAction
+import com.pv.thingsbook.data.remote.GoogleTasksService
 import com.pv.thingsbook.data.repository.CloudSyncStatus
 import com.pv.thingsbook.data.repository.SyncRepository
 import com.pv.thingsbook.data.repository.ThingsRepository
@@ -72,6 +77,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -165,7 +172,8 @@ class ThingsbookViewModel @Inject constructor(
     private val geminiService: ThingsbookGeminiService,
     private val reminderScheduler: ReminderScheduler,
     private val appUpdateManager: AppUpdateManager,
-    private val deviceCalendarRepository: DeviceCalendarRepository
+    private val deviceCalendarRepository: DeviceCalendarRepository,
+    private val googleTasksService: GoogleTasksService
 ) : ViewModel() {
 
     private val _appLanguageTag = MutableStateFlow(
@@ -693,6 +701,9 @@ class ThingsbookViewModel @Inject constructor(
         _isTimelineFullScreen.value = false
         clearTaskSelection()
         _navigationTarget.value = ActiveNavigationTarget.SmartView(viewType)
+        if (viewType == SmartViewType.INBOX && _googleTasksConfig.value.isConnected) {
+            refreshGoogleTasks(silent = true)
+        }
     }
 
     fun handleWidgetLaunchIntent(viewName: String?, taskId: String?, quickAdd: Boolean) {
@@ -5372,6 +5383,267 @@ class ThingsbookViewModel @Inject constructor(
         }
     }
 
+    // region Google Tasks Inbox Capture Bridge
+
+    private val _googleTasksConfig = MutableStateFlow(googleTasksService.loadLocalConfig())
+    val googleTasksConfig: StateFlow<GoogleTasksConfigEnvelope> = _googleTasksConfig.asStateFlow()
+
+    private val _googleTaskLists = MutableStateFlow<List<GoogleTaskListInfo>>(emptyList())
+    val googleTaskLists: StateFlow<List<GoogleTaskListInfo>> = _googleTaskLists.asStateFlow()
+
+    private val _googleTaskCandidates = MutableStateFlow<List<GoogleTaskCandidate>>(emptyList())
+    val googleTaskCandidates: StateFlow<List<GoogleTaskCandidate>> = _googleTaskCandidates.asStateFlow()
+
+    private val _isGoogleTasksLoading = MutableStateFlow(false)
+    val isGoogleTasksLoading: StateFlow<Boolean> = _isGoogleTasksLoading.asStateFlow()
+
+    private val _googleTasksError = MutableStateFlow<String?>(null)
+    val googleTasksError: StateFlow<String?> = _googleTasksError.asStateFlow()
+
+    fun connectGoogleTasks(clientId: String, clientSecret: String) {
+        val cleanId = clientId.trim()
+        val cleanSecret = clientSecret.trim()
+        if (cleanId.isEmpty()) {
+            val msg = getLocalizedString(R.string.v38_gtasks_err_missing_client_id)
+            _googleTasksError.value = msg
+            showUiMessage(msg)
+            return
+        }
+        if (_isGoogleTasksLoading.value) return
+        _isGoogleTasksLoading.value = true
+        _googleTasksError.value = null
+
+        safeVmScope.launch {
+            runCatchingCancellable {
+                googleTasksService.authorizeInteractively(cleanId, cleanSecret)
+            }.onSuccess { auth ->
+                val next = _googleTasksConfig.value.copy(
+                    clientId = cleanId,
+                    clientSecret = cleanSecret,
+                    refreshToken = auth.refreshToken,
+                    accountEmail = auth.email,
+                    updatedAt = System.currentTimeMillis()
+                ).normalized()
+                _googleTasksConfig.value = next
+                googleTasksService.saveLocalConfig(next)
+                syncRepository.saveGoogleTasksCloudEnvelope(next)
+                _isGoogleTasksLoading.value = false
+                showUiMessage(getLocalizedString(R.string.v38_gtasks_connected_toast))
+                refreshGoogleTasks(silent = true)
+            }.onFailure { err ->
+                _isGoogleTasksLoading.value = false
+                val msg = err.localizedMessage ?: err.message ?: "Google Tasks error"
+                _googleTasksError.value = msg
+                showUiMessage(msg)
+            }
+        }
+    }
+
+    fun disconnectGoogleTasks() {
+        val cleared = _googleTasksConfig.value.copy(
+            refreshToken = "",
+            accountEmail = "",
+            updatedAt = System.currentTimeMillis()
+        ).normalized()
+        _googleTasksConfig.value = cleared
+        _googleTaskLists.value = emptyList()
+        _googleTaskCandidates.value = emptyList()
+        _googleTasksError.value = null
+        googleTasksService.saveLocalConfig(cleared)
+        safeVmScope.launch {
+            googleTasksService.invalidateAccessToken()
+            syncRepository.saveGoogleTasksCloudEnvelope(cleared)
+        }
+        showUiMessage(getLocalizedString(R.string.v38_gtasks_disconnected_toast))
+    }
+
+    fun updateGoogleTasksSettings(
+        selectedListId: String? = null,
+        selectedListTitle: String? = null,
+        autoImportToInbox: Boolean? = null,
+        postImportAction: GoogleTasksPostImportAction? = null
+    ) {
+        val current = _googleTasksConfig.value
+        val resolvedListId = selectedListId?.trim()?.ifEmpty { "@default" } ?: current.selectedListId
+        val listChanged = resolvedListId != current.selectedListId
+        val next = current.copy(
+            selectedListId = resolvedListId,
+            selectedListTitle = selectedListTitle?.trim() ?: current.selectedListTitle,
+            autoImportToInbox = autoImportToInbox ?: current.autoImportToInbox,
+            postImportAction = postImportAction ?: current.postImportAction,
+            updatedAt = System.currentTimeMillis()
+        ).normalized()
+        _googleTasksConfig.value = next
+        googleTasksService.saveLocalConfig(next)
+        safeVmScope.launch {
+            syncRepository.saveGoogleTasksCloudEnvelope(next)
+        }
+        if (listChanged || next.autoImportToInbox) {
+            refreshGoogleTasks(silent = true)
+        }
+    }
+
+    fun refreshGoogleTasks(silent: Boolean = false) {
+        if (_isGoogleTasksLoading.value) return
+        safeVmScope.launch {
+            if (!silent) {
+                _isGoogleTasksLoading.value = true
+                _googleTasksError.value = null
+            }
+            val remoteEnv = syncRepository.fetchGoogleTasksCloudEnvelope()
+            if (remoteEnv != null) {
+                val merged = _googleTasksConfig.value.mergedWith(remoteEnv)
+                if (merged != _googleTasksConfig.value) {
+                    _googleTasksConfig.value = merged
+                    googleTasksService.saveLocalConfig(merged)
+                }
+            }
+
+            val cfg = _googleTasksConfig.value
+            if (!cfg.isConnected) {
+                _isGoogleTasksLoading.value = false
+                _googleTaskCandidates.value = emptyList()
+                return@launch
+            }
+
+            _isGoogleTasksLoading.value = true
+            runCatchingCancellable {
+                coroutineScope {
+                    val listsDeferred = async { googleTasksService.fetchTaskLists(cfg) }
+                    val candidatesDeferred = async { googleTasksService.fetchPendingCandidates(cfg) }
+                    listsDeferred.await() to candidatesDeferred.await()
+                }
+            }.onSuccess { (lists, candidates) ->
+                _googleTaskLists.value = lists
+                _googleTaskCandidates.value = candidates
+                _googleTasksError.value = null
+                _isGoogleTasksLoading.value = false
+
+                if (_googleTasksConfig.value.autoImportToInbox && candidates.isNotEmpty()) {
+                    importAllGoogleTasks(silent = silent)
+                }
+            }.onFailure { err ->
+                _isGoogleTasksLoading.value = false
+                if (!silent) {
+                    val msg = err.localizedMessage ?: err.message ?: "Google Tasks error"
+                    _googleTasksError.value = msg
+                    showUiMessage(msg)
+                }
+            }
+        }
+    }
+
+    fun importGoogleTask(candidate: GoogleTaskCandidate, showToastFeedback: Boolean = true) {
+        safeVmScope.launch {
+            val createdTaskId = repository.createOrUpdateTask(
+                title = candidate.title,
+                notes = candidate.composedMarkdownNotes,
+                status = TaskStatus.OPEN,
+                scheduleState = ScheduleState.INBOX,
+                deadline = candidate.dueEpochMillis,
+                sortOrder = 500.0
+            )
+            candidate.subtaskTitles.forEachIndexed { idx, subTitle ->
+                repository.addChecklistItem(
+                    taskId = createdTaskId,
+                    title = subTitle,
+                    sortOrder = (idx + 1) * 1000.0
+                )
+            }
+
+            val next = _googleTasksConfig.value.copy(
+                importedTaskIds = GoogleTasksConfigEnvelope.capDeduplicated(
+                    _googleTasksConfig.value.importedTaskIds + listOf(candidate.id) + candidate.subtaskIds,
+                    2_000
+                ),
+                updatedAt = System.currentTimeMillis()
+            ).normalized()
+            _googleTasksConfig.value = next
+            googleTasksService.saveLocalConfig(next)
+            _googleTaskCandidates.value = _googleTaskCandidates.value.filterNot { it.id == candidate.id }
+
+            if (showToastFeedback) {
+                showUiMessage(getLocalizedString(R.string.v38_gtasks_imported_toast, 1))
+            }
+
+            runCatchingCancellable {
+                googleTasksService.applyPostImportAction(candidate, next)
+            }
+            syncRepository.saveGoogleTasksCloudEnvelope(next)
+        }
+    }
+
+    fun importAllGoogleTasks(silent: Boolean = false) {
+        val batch = _googleTaskCandidates.value
+        if (batch.isEmpty()) return
+        safeVmScope.launch {
+            val newlyImportedIds = ArrayList<String>()
+            var importedCount = 0
+            for (candidate in batch) {
+                val createdTaskId = repository.createOrUpdateTask(
+                    title = candidate.title,
+                    notes = candidate.composedMarkdownNotes,
+                    status = TaskStatus.OPEN,
+                    scheduleState = ScheduleState.INBOX,
+                    deadline = candidate.dueEpochMillis,
+                    sortOrder = 500.0 + importedCount * 10.0
+                )
+                candidate.subtaskTitles.forEachIndexed { idx, subTitle ->
+                    repository.addChecklistItem(
+                        taskId = createdTaskId,
+                        title = subTitle,
+                        sortOrder = (idx + 1) * 1000.0
+                    )
+                }
+                newlyImportedIds.add(candidate.id)
+                newlyImportedIds.addAll(candidate.subtaskIds)
+                importedCount += 1
+            }
+
+            if (importedCount == 0) return@launch
+
+            val next = _googleTasksConfig.value.copy(
+                importedTaskIds = GoogleTasksConfigEnvelope.capDeduplicated(
+                    _googleTasksConfig.value.importedTaskIds + newlyImportedIds,
+                    2_000
+                ),
+                updatedAt = System.currentTimeMillis()
+            ).normalized()
+            _googleTasksConfig.value = next
+            googleTasksService.saveLocalConfig(next)
+            _googleTaskCandidates.value = emptyList()
+
+            if (!silent) {
+                showUiMessage(getLocalizedString(R.string.v38_gtasks_imported_toast, importedCount))
+            }
+
+            for (candidate in batch) {
+                runCatchingCancellable {
+                    googleTasksService.applyPostImportAction(candidate, next)
+                }
+            }
+            syncRepository.saveGoogleTasksCloudEnvelope(next)
+        }
+    }
+
+    fun dismissGoogleTaskCandidate(candidate: GoogleTaskCandidate) {
+        val next = _googleTasksConfig.value.copy(
+            dismissedTaskIds = GoogleTasksConfigEnvelope.capDeduplicated(
+                _googleTasksConfig.value.dismissedTaskIds + listOf(candidate.id),
+                1_000
+            ),
+            updatedAt = System.currentTimeMillis()
+        ).normalized()
+        _googleTasksConfig.value = next
+        googleTasksService.saveLocalConfig(next)
+        _googleTaskCandidates.value = _googleTaskCandidates.value.filterNot { it.id == candidate.id }
+        safeVmScope.launch {
+            syncRepository.saveGoogleTasksCloudEnvelope(next)
+        }
+    }
+
+    // endregion
+
     init {
         runCatching {
             val savedKey = coreSettingsPrefs.getString("gemini_api_key", "")?.trim().orEmpty()
@@ -5434,6 +5706,10 @@ class ThingsbookViewModel @Inject constructor(
                     checkForAppUpdates(manual = false)
                 }
             }
+        }
+        safeVmScope.launch {
+            delay(2_200L)
+            refreshGoogleTasks(silent = true)
         }
         safeVmScope.launch {
             runCatchingCancellable {

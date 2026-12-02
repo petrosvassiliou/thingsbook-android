@@ -360,18 +360,40 @@ class AppUpdateManager @Inject constructor(
 
     suspend fun checkForUpdate(includeBeta: Boolean = false): AppReleaseInfo = withContext(Dispatchers.IO) {
         val effectiveIncludeBeta = includeBeta || BuildConfig.VERSION_NAME.contains("-")
-        val apiEndpoint = if (effectiveIncludeBeta) {
-            AppUpdateParser.RELEASES_LIST_API_URL
-        } else {
-            AppUpdateParser.LATEST_RELEASE_API_URL
-        }
 
         val primaryAttempt = runCatchingCancellable {
-            val body = httpGetTextFollowingRedirects(
-                url = apiEndpoint,
-                acceptHeader = "application/vnd.github+json"
-            )
-            AppUpdateParser.parseGitHubReleaseJson(body, includeBeta = effectiveIncludeBeta)
+            val latestStable = runCatchingCancellable {
+                val body = httpGetTextFollowingRedirects(
+                    url = AppUpdateParser.LATEST_RELEASE_API_URL,
+                    acceptHeader = "application/vnd.github+json"
+                )
+                AppUpdateParser.parseGitHubReleaseJson(body, includeBeta = effectiveIncludeBeta)
+            }.getOrNull()
+
+            if (!effectiveIncludeBeta && latestStable != null) {
+                return@runCatchingCancellable latestStable
+            }
+
+            val listCandidate = runCatchingCancellable {
+                val body = httpGetTextFollowingRedirects(
+                    url = AppUpdateParser.RELEASES_LIST_API_URL,
+                    acceptHeader = "application/vnd.github+json"
+                )
+                AppUpdateParser.parseGitHubReleaseJson(body, includeBeta = effectiveIncludeBeta)
+            }.getOrNull()
+
+            when {
+                latestStable != null && listCandidate != null -> {
+                    if (AppUpdateParser.compareVersions(latestStable.versionName, listCandidate.versionName) >= 0) {
+                        latestStable
+                    } else {
+                        listCandidate
+                    }
+                }
+                latestStable != null -> latestStable
+                listCandidate != null -> listCandidate
+                else -> throw IOException("No eligible release returned by GitHub Releases API")
+            }
         }
 
         primaryAttempt.getOrElse { primaryError ->

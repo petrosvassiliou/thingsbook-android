@@ -58,11 +58,13 @@ public enum MacInAppUpdateError: LocalizedError, Equatable, Sendable {
 }
 
 public enum AppUpdateService {
-    public static let currentVersion = "3.7.0"
-    public static let displayVersion = "3.7.0"
-    public static let currentBuildNumber = 137
+    public static let currentVersion = "3.7.1"
+    public static let displayVersion = "3.7.1"
+    public static let currentBuildNumber = 138
     public static let expectedBundleIdentifier = "com.thingsbook.macos"
+    private static let latestReleaseEndpoint = "https://api.github.com/repos/petrosvassiliou/thingsbook-android/releases/latest"
     private static let releasesEndpoint = "https://api.github.com/repos/petrosvassiliou/thingsbook-android/releases?per_page=30"
+    private static let releaseByTagPrefix = "https://api.github.com/repos/petrosvassiliou/thingsbook-android/releases/tags/"
     private static let rawAlphaManifestEndpoint = "https://raw.githubusercontent.com/petrosvassiliou/thingsbook-android/alpha-3.0/macos/PARITY_MANIFEST.json"
     private static let rawBetaManifestEndpoint = "https://raw.githubusercontent.com/petrosvassiliou/thingsbook-android/beta-3.0/macos/PARITY_MANIFEST.json"
     private static let rawStableManifestEndpoint = "https://raw.githubusercontent.com/petrosvassiliou/thingsbook-android/main/macos/PARITY_MANIFEST.json"
@@ -86,31 +88,63 @@ public enum AppUpdateService {
         return (requested == true) || defaultIncludeBeta(for: current)
     }
 
+    private static func makeGitHubApiRequest(url: URL, current: String, timeout: TimeInterval = 12) -> URLRequest {
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
+        req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        req.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
+        req.setValue("Thingsbook-macOS/\(current)", forHTTPHeaderField: "User-Agent")
+        return req
+    }
+
     public static func checkForUpdates(
         current: String = currentVersion,
         includeBeta: Bool? = nil
     ) async throws -> ReleaseUpdateInfo? {
         let effectiveIncludeBeta = resolveEffectiveIncludeBeta(requested: includeBeta, current: current)
-        guard let url = URL(string: releasesEndpoint) else { return nil }
-        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 12)
-        req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        req.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
-        req.setValue("Thingsbook-macOS/\(current)", forHTTPHeaderField: "User-Agent")
-
+        var collectedReleases: [[String: Any]] = []
+        var anyApiSucceeded = false
         var primaryFailure: Error?
-        do {
-            let (data, res) = try await URLSession.shared.data(for: req)
-            if let http = res as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-               let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
-                return selectEligibleRelease(from: arr, current: current, includeBeta: effectiveIncludeBeta)
-            } else if let http = res as? HTTPURLResponse {
-                primaryFailure = MacInAppUpdateError.downloadFailed(statusCode: http.statusCode)
+
+        // 1. Always check /releases/latest first — instantaneous for Stable releases and immune to GitHub's /releases list index lag
+        if let latestUrl = URL(string: latestReleaseEndpoint) {
+            do {
+                let (data, res) = try await URLSession.shared.data(for: makeGitHubApiRequest(url: latestUrl, current: current))
+                if let http = res as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                   let single = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                    anyApiSucceeded = true
+                    collectedReleases.append(single)
+                } else if let http = res as? HTTPURLResponse, http.statusCode != 404 {
+                    primaryFailure = MacInAppUpdateError.downloadFailed(statusCode: http.statusCode)
+                }
+            } catch {
+                primaryFailure = error
             }
-        } catch {
-            primaryFailure = error
         }
 
-        // Fallback to raw.githubusercontent.com PARITY_MANIFEST.json (immune to unauthenticated GitHub REST API 60 req/hr rate limits)
+        // 2. Also check /releases?per_page=30 when beta updates are enabled or when /releases/latest didn't yield an update
+        let preliminaryBest = selectEligibleRelease(from: collectedReleases, current: current, includeBeta: effectiveIncludeBeta)
+        if effectiveIncludeBeta || preliminaryBest == nil {
+            if let listUrl = URL(string: releasesEndpoint) {
+                do {
+                    let (data, res) = try await URLSession.shared.data(for: makeGitHubApiRequest(url: listUrl, current: current))
+                    if let http = res as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                       let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
+                        anyApiSucceeded = true
+                        collectedReleases.append(contentsOf: arr)
+                    } else if let http = res as? HTTPURLResponse {
+                        primaryFailure = MacInAppUpdateError.downloadFailed(statusCode: http.statusCode)
+                    }
+                } catch {
+                    primaryFailure = error
+                }
+            }
+        }
+
+        if let bestApi = selectEligibleRelease(from: collectedReleases, current: current, includeBeta: effectiveIncludeBeta) {
+            return bestApi
+        }
+
+        // 3. Fallback to raw.githubusercontent.com PARITY_MANIFEST.json (immune to GitHub REST API 60 req/hr rate limits & list lag)
         var manifestEndpoints: [String] = [rawStableManifestEndpoint]
         if effectiveIncludeBeta {
             manifestEndpoints.insert(rawBetaManifestEndpoint, at: 0)
@@ -133,12 +167,28 @@ public enum AppUpdateService {
                     current: current,
                     includeBeta: effectiveIncludeBeta
                 ) {
-                    if let existing = bestFallback {
-                        if isSemanticNewer(remote: candidate.versionString, current: existing.versionString, includeBeta: true) {
-                            bestFallback = candidate
+                    // Verify the tag's GitHub Release is actually published (with DMG assets) when API quota allows,
+                    // avoiding premature update banners while GitHub Actions is still building a newly pushed commit.
+                    var verifiedCandidate: ReleaseUpdateInfo? = candidate
+                    if let tagUrl = URL(string: releaseByTagPrefix + candidate.tagName) {
+                        if let (tagData, tagRes) = try? await URLSession.shared.data(for: makeGitHubApiRequest(url: tagUrl, current: current, timeout: 8)),
+                           let tagHttp = tagRes as? HTTPURLResponse {
+                            if (200..<300).contains(tagHttp.statusCode),
+                               let tagObj = try? JSONSerialization.jsonObject(with: tagData) as? [String: Any] {
+                                verifiedCandidate = selectEligibleRelease(from: [tagObj], current: current, includeBeta: effectiveIncludeBeta)
+                            } else if tagHttp.statusCode == 404 {
+                                verifiedCandidate = nil
+                            }
                         }
-                    } else {
-                        bestFallback = candidate
+                    }
+                    if let valid = verifiedCandidate {
+                        if let existing = bestFallback {
+                            if isSemanticNewer(remote: valid.versionString, current: existing.versionString, includeBeta: true) {
+                                bestFallback = valid
+                            }
+                        } else {
+                            bestFallback = valid
+                        }
                     }
                 }
             }
@@ -147,7 +197,7 @@ public enum AppUpdateService {
         if let bestFallback {
             return bestFallback
         }
-        if fallbackSucceeded {
+        if anyApiSucceeded || fallbackSucceeded {
             return nil
         }
         if let primaryFailure {

@@ -27,13 +27,13 @@
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>3.8.0</string>
+    <string>3.8.1</string>
     <key>CFBundleSupportedPlatforms</key>
     <array>
         <string>MacOSX</string>
     </array>
     <key>CFBundleVersion</key>
-    <string>140</string>
+    <string>141</string>
     <key>DTPlatformName</key>
     <string>macosx</string>
     <key>DTPlatformVersion</key>
@@ -81,6 +81,7 @@
             <key>CFBundleURLSchemes</key>
             <array>
                 <string>thingsbook</string>
+                <string>com.googleusercontent.apps.116792699915-lml3ku71k6trif91v2joccbct0see2s0</string>
             </array>
         </dict>
     </array>

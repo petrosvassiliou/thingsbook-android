@@ -129,6 +129,17 @@ class V380GoogleTasksTest {
         assertTrue(verifier.isNotBlank())
         assertTrue(challenge.isNotBlank())
         assertNotEquals(verifier, challenge)
+        assertEquals(
+            "116792699915-lml3ku71k6trif91v2joccbct0see2s0.apps.googleusercontent.com",
+            GoogleTasksService.BUILT_IN_CLIENT_ID
+        )
+        assertEquals(
+            GoogleTasksService.BUILT_IN_CALLBACK_SCHEME,
+            GoogleTasksService.reverseDnsClientScheme(GoogleTasksService.BUILT_IN_CLIENT_ID)
+        )
+        assertEquals(GoogleTasksService.BUILT_IN_CLIENT_ID, GoogleTasksConfigEnvelope().effectiveClientId)
+        assertFalse(GoogleTasksConfigEnvelope().isConnected)
+        assertTrue(GoogleTasksConfigEnvelope(refreshToken = "rt-1").isConnected)
     }
 
     @Test
@@ -169,8 +180,8 @@ class V380GoogleTasksTest {
                 assertTrue("Missing $key in $folder/strings.xml", xml.contains("""name="$key""""))
             }
         }
-        assertEquals("3.8.0", BuildConfig.VERSION_NAME)
-        assertEquals(140, BuildConfig.VERSION_CODE)
+        assertEquals("3.8.1", BuildConfig.VERSION_NAME)
+        assertEquals(141, BuildConfig.VERSION_CODE)
         assertFalse(BuildConfig.VERSION_NAME.contains("-"))
     }
 }

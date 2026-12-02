@@ -5400,15 +5400,9 @@ class ThingsbookViewModel @Inject constructor(
     private val _googleTasksError = MutableStateFlow<String?>(null)
     val googleTasksError: StateFlow<String?> = _googleTasksError.asStateFlow()
 
-    fun connectGoogleTasks(clientId: String, clientSecret: String) {
-        val cleanId = clientId.trim()
+    fun connectGoogleTasks(clientId: String = "", clientSecret: String = "") {
+        val cleanId = clientId.trim().ifEmpty { GoogleTasksService.BUILT_IN_CLIENT_ID }
         val cleanSecret = clientSecret.trim()
-        if (cleanId.isEmpty()) {
-            val msg = getLocalizedString(R.string.v38_gtasks_err_missing_client_id)
-            _googleTasksError.value = msg
-            showUiMessage(msg)
-            return
-        }
         if (_isGoogleTasksLoading.value) return
         _isGoogleTasksLoading.value = true
         _googleTasksError.value = null

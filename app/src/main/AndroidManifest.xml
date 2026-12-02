@@ -64,6 +64,21 @@
                 android:resource="@xml/shortcuts" />
         </activity>
 
+        <!-- 1-Click Built-in Google Tasks PKCE OAuth Redirect Receiver -->
+        <activity
+            android:name=".ui.GoogleTasksOAuthCallbackActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="com.googleusercontent.apps.116792699915-lml3ku71k6trif91v2joccbct0see2s0" />
+            </intent-filter>
+        </activity>
+
         <!-- Backport service for Android 12 and below Per-App Language Preferences -->
         <service
             android:name="androidx.appcompat.app.AppLocalesMetadataHolderService"

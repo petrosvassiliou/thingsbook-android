@@ -4,10 +4,12 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -109,7 +111,7 @@ data class GoogleTaskCandidate(
 
 @Serializable
 data class GoogleTasksConfigEnvelope(
-    val clientId: String = "",
+    val clientId: String = GoogleTasksService.BUILT_IN_CLIENT_ID,
     val clientSecret: String = "",
     val refreshToken: String = "",
     val accountEmail: String = "",
@@ -122,7 +124,7 @@ data class GoogleTasksConfigEnvelope(
     val updatedAt: Long = 0L
 ) {
     fun normalized(): GoogleTasksConfigEnvelope = copy(
-        clientId = clientId.trim(),
+        clientId = clientId.trim().ifEmpty { GoogleTasksService.BUILT_IN_CLIENT_ID },
         clientSecret = clientSecret.trim(),
         refreshToken = refreshToken.trim(),
         accountEmail = accountEmail.trim(),
@@ -132,8 +134,11 @@ data class GoogleTasksConfigEnvelope(
         dismissedTaskIds = capDeduplicated(dismissedTaskIds, 1_000)
     )
 
+    val effectiveClientId: String
+        get() = clientId.trim().ifEmpty { GoogleTasksService.BUILT_IN_CLIENT_ID }
+
     val isConnected: Boolean
-        get() = clientId.trim().isNotEmpty() && refreshToken.trim().isNotEmpty()
+        get() = refreshToken.trim().isNotEmpty()
 
     fun mergedWith(remote: GoogleTasksConfigEnvelope): GoogleTasksConfigEnvelope {
         val left = this.normalized()
@@ -205,95 +210,128 @@ class GoogleTasksService @Inject constructor(
     }
 
     suspend fun authorizeInteractively(
-        rawClientId: String,
-        rawClientSecret: String
+        rawClientId: String = BUILT_IN_CLIENT_ID,
+        rawClientSecret: String = ""
     ): GoogleTasksAuthResult = withContext(Dispatchers.IO) {
-        val clientId = rawClientId.trim()
+        val clientId = rawClientId.trim().ifEmpty { BUILT_IN_CLIENT_ID }
         val clientSecret = rawClientSecret.trim()
-        if (clientId.isEmpty()) {
-            throw GoogleTasksException("Missing OAuth 2.0 Client ID.")
-        }
 
         val (verifier, challenge) = generatePKCEPair()
         val stateBytes = ByteArray(16).also { SecureRandom().nextBytes(it) }
         val expectedState = base64UrlEncode(stateBytes)
 
-        val serverSocket = ServerSocket(0, 4, InetAddress.getByName("127.0.0.1"))
-        serverSocket.soTimeout = 180_000
         val authCode: String
         val redirectUri: String
+        val customScheme = if (clientSecret.isEmpty()) reverseDnsClientScheme(clientId) else null
 
-        try {
-            val port = serverSocket.localPort
-            redirectUri = "http://127.0.0.1:$port/callback"
+        if (customScheme != null) {
+            redirectUri = "$customScheme:/oauth2redirect"
             val authUrl = buildAuthorizationUrl(
                 clientId = clientId,
                 redirectUri = redirectUri,
                 state = expectedState,
                 codeChallenge = challenge
             )
-
-            withContext(Dispatchers.Main) {
-                val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(authUrl)).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val deferred = CompletableDeferred<Map<String, String>>()
+            registerPendingCustomSchemeOAuth(expectedState, deferred)
+            try {
+                withContext(Dispatchers.Main) {
+                    val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(authUrl)).apply {
+                        addCategory(Intent.CATEGORY_BROWSABLE)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    context.startActivity(browserIntent)
                 }
-                context.startActivity(browserIntent)
-            }
-
-            val clientSocket = serverSocket.accept()
-            clientSocket.use { sock ->
-                sock.soTimeout = 15_000
-                val reader = BufferedReader(InputStreamReader(sock.getInputStream(), StandardCharsets.UTF_8))
-                val requestLine = reader.readLine().orEmpty()
-                val rawPath = requestLine.split(' ').getOrNull(1) ?: "/"
-                val parsedUri = runCatching { URI("http://127.0.0.1$rawPath") }.getOrNull()
-                val params = parseQueryParams(parsedUri?.rawQuery.orEmpty())
-
+                val params = withTimeout(180_000L) {
+                    deferred.await()
+                }
                 val errParam = params["error"]
-                val stateParam = params["state"].orEmpty()
-                val codeParam = params["code"].orEmpty()
-                val isSuccess = errParam == null && stateParam == expectedState && codeParam.isNotEmpty()
-
-                val htmlBody = if (isSuccess) {
-                    "<html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>" +
-                        "<title>Thingsbook</title></head>" +
-                        "<body style='font-family:sans-serif;text-align:center;padding:48px 24px;'>" +
-                        "<h2>✅ Google Tasks connected</h2>" +
-                        "<p>Returning to Thingsbook…</p>" +
-                        "<script>setTimeout(function(){window.location.replace('thingsbook://oauth-callback?gtasks=1');},350);</script>" +
-                        "</body></html>"
-                } else {
-                    "<html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>" +
-                        "<title>Thingsbook</title></head>" +
-                        "<body style='font-family:sans-serif;text-align:center;padding:48px 24px;'>" +
-                        "<h2>⚠️ Authorization failed</h2>" +
-                        "<p>Please return to Thingsbook and try again.</p>" +
-                        "</body></html>"
-                }
-
-                val bodyBytes = htmlBody.toByteArray(StandardCharsets.UTF_8)
-                val headers = "HTTP/1.1 200 OK\r\n" +
-                    "Content-Type: text/html; charset=utf-8\r\n" +
-                    "Content-Length: ${bodyBytes.size}\r\n" +
-                    "Connection: close\r\n\r\n"
-                val out = sock.getOutputStream()
-                out.write(headers.toByteArray(StandardCharsets.UTF_8))
-                out.write(bodyBytes)
-                out.flush()
-
-                if (errParam != null) {
+                if (!errParam.isNullOrBlank()) {
                     throw GoogleTasksException("Google OAuth error: $errParam")
                 }
-                if (stateParam != expectedState) {
-                    throw GoogleTasksException("OAuth state mismatch.")
-                }
+                val codeParam = params["code"].orEmpty()
                 if (codeParam.isEmpty()) {
                     throw GoogleTasksException("Missing OAuth authorization code.")
                 }
                 authCode = codeParam
+            } finally {
+                clearPendingCustomSchemeOAuth(expectedState)
             }
-        } finally {
-            runCatching { serverSocket.close() }
+        } else {
+            val serverSocket = ServerSocket(0, 4, InetAddress.getByName("127.0.0.1"))
+            serverSocket.soTimeout = 180_000
+            try {
+                val port = serverSocket.localPort
+                redirectUri = "http://127.0.0.1:$port/callback"
+                val authUrl = buildAuthorizationUrl(
+                    clientId = clientId,
+                    redirectUri = redirectUri,
+                    state = expectedState,
+                    codeChallenge = challenge
+                )
+
+                withContext(Dispatchers.Main) {
+                    val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(authUrl)).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    context.startActivity(browserIntent)
+                }
+
+                val clientSocket = serverSocket.accept()
+                clientSocket.use { sock ->
+                    sock.soTimeout = 15_000
+                    val reader = BufferedReader(InputStreamReader(sock.getInputStream(), StandardCharsets.UTF_8))
+                    val requestLine = reader.readLine().orEmpty()
+                    val rawPath = requestLine.split(' ').getOrNull(1) ?: "/"
+                    val parsedUri = runCatching { URI("http://127.0.0.1$rawPath") }.getOrNull()
+                    val params = parseQueryParams(parsedUri?.rawQuery.orEmpty())
+
+                    val errParam = params["error"]
+                    val stateParam = params["state"].orEmpty()
+                    val codeParam = params["code"].orEmpty()
+                    val isSuccess = errParam == null && stateParam == expectedState && codeParam.isNotEmpty()
+
+                    val htmlBody = if (isSuccess) {
+                        "<html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>" +
+                            "<title>Thingsbook</title></head>" +
+                            "<body style='font-family:sans-serif;text-align:center;padding:48px 24px;'>" +
+                            "<h2>✅ Google Tasks connected</h2>" +
+                            "<p>Returning to Thingsbook…</p>" +
+                            "<script>setTimeout(function(){window.location.replace('thingsbook://oauth-callback?gtasks=1');},350);</script>" +
+                            "</body></html>"
+                    } else {
+                        "<html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>" +
+                            "<title>Thingsbook</title></head>" +
+                            "<body style='font-family:sans-serif;text-align:center;padding:48px 24px;'>" +
+                            "<h2>⚠️ Authorization failed</h2>" +
+                            "<p>Please return to Thingsbook and try again.</p>" +
+                            "</body></html>"
+                    }
+
+                    val bodyBytes = htmlBody.toByteArray(StandardCharsets.UTF_8)
+                    val headers = "HTTP/1.1 200 OK\r\n" +
+                        "Content-Type: text/html; charset=utf-8\r\n" +
+                        "Content-Length: ${bodyBytes.size}\r\n" +
+                        "Connection: close\r\n\r\n"
+                    val out = sock.getOutputStream()
+                    out.write(headers.toByteArray(StandardCharsets.UTF_8))
+                    out.write(bodyBytes)
+                    out.flush()
+
+                    if (errParam != null) {
+                        throw GoogleTasksException("Google OAuth error: $errParam")
+                    }
+                    if (stateParam != expectedState) {
+                        throw GoogleTasksException("OAuth state mismatch.")
+                    }
+                    if (codeParam.isEmpty()) {
+                        throw GoogleTasksException("Missing OAuth authorization code.")
+                    }
+                    authCode = codeParam
+                }
+            } finally {
+                runCatching { serverSocket.close() }
+            }
         }
 
         val (accessToken, refreshToken, expiresIn) = exchangeCodeForTokens(
@@ -362,7 +400,7 @@ class GoogleTasksService @Inject constructor(
         }
 
         val formPairs = mutableListOf(
-            "client_id" to config.clientId,
+            "client_id" to config.effectiveClientId,
             "refresh_token" to config.refreshToken,
             "grant_type" to "refresh_token"
         )
@@ -497,8 +535,63 @@ class GoogleTasksService @Inject constructor(
     }
 
     companion object {
+        const val BUILT_IN_CLIENT_ID = "116792699915-lml3ku71k6trif91v2joccbct0see2s0.apps.googleusercontent.com"
+        const val BUILT_IN_CALLBACK_SCHEME = "com.googleusercontent.apps.116792699915-lml3ku71k6trif91v2joccbct0see2s0"
         private const val PREFS_NAME = "thingsbook_google_tasks_prefs"
         private const val KEY_CONFIG_JSON = "google_tasks_config_v1"
+
+        private val oauthCallbackLock = Any()
+        @Volatile
+        private var pendingOAuthState: String? = null
+        @Volatile
+        private var pendingOAuthDeferred: CompletableDeferred<Map<String, String>>? = null
+
+        fun reverseDnsClientScheme(clientId: String): String? {
+            val trimmed = clientId.trim()
+            val suffix = ".apps.googleusercontent.com"
+            if (!trimmed.lowercase().endsWith(suffix)) return null
+            val prefix = trimmed.dropLast(suffix.length)
+            if (prefix.isEmpty() || '/' in prefix) return null
+            return "com.googleusercontent.apps.$prefix"
+        }
+
+        private fun registerPendingCustomSchemeOAuth(
+            state: String,
+            deferred: CompletableDeferred<Map<String, String>>
+        ) {
+            synchronized(oauthCallbackLock) {
+                pendingOAuthDeferred?.cancel()
+                pendingOAuthState = state
+                pendingOAuthDeferred = deferred
+            }
+        }
+
+        private fun clearPendingCustomSchemeOAuth(state: String) {
+            synchronized(oauthCallbackLock) {
+                if (pendingOAuthState == state) {
+                    pendingOAuthState = null
+                    pendingOAuthDeferred = null
+                }
+            }
+        }
+
+        fun handleIncomingOAuthRedirectUri(rawUri: String): Boolean {
+            val parsed = runCatching { URI(rawUri.trim()) }.getOrNull() ?: return false
+            val params = parseQueryParams(parsed.rawQuery.orEmpty())
+            val state = params["state"].orEmpty()
+            if (state.isEmpty()) return false
+            synchronized(oauthCallbackLock) {
+                val expected = pendingOAuthState
+                val deferred = pendingOAuthDeferred
+                if (expected != null && deferred != null && expected == state) {
+                    pendingOAuthState = null
+                    pendingOAuthDeferred = null
+                    deferred.complete(params)
+                    return true
+                }
+            }
+            return false
+        }
 
         private val jsonCodec = Json {
             ignoreUnknownKeys = true

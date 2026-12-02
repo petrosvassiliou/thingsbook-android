@@ -4759,18 +4759,14 @@ public final class ThingsbookStore: ObservableObject {
 
     // MARK: - Google Tasks Inbox Capture Bridge
 
-    public func connectGoogleTasks(clientId: String, clientSecret: String) {
+    public func connectGoogleTasks(clientId: String = "", clientSecret: String = "") {
         if let primary = primaryStore {
             primary.connectGoogleTasks(clientId: clientId, clientSecret: clientSecret)
             return
         }
-        let cleanId = clientId.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedId = clientId.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanId = trimmedId.isEmpty ? GoogleTasksService.builtInClientId : trimmedId
         let cleanSecret = clientSecret.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !cleanId.isEmpty else {
-            googleTasksError = tr("v38_gtasks_err_missing_client_id")
-            showToast(tr("v38_gtasks_err_missing_client_id"))
-            return
-        }
 
         isGoogleTasksLoading = true
         googleTasksError = nil

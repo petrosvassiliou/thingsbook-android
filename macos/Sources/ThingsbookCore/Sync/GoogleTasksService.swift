@@ -112,7 +112,7 @@ public struct GoogleTasksConfigEnvelope: Codable, Equatable, Sendable {
     public var updatedAt: Int64
 
     public init(
-        clientId: String = "",
+        clientId: String = GoogleTasksService.builtInClientId,
         clientSecret: String = "",
         refreshToken: String = "",
         accountEmail: String = "",
@@ -124,7 +124,8 @@ public struct GoogleTasksConfigEnvelope: Codable, Equatable, Sendable {
         dismissedTaskIds: [String] = [],
         updatedAt: Int64 = 0
     ) {
-        self.clientId = clientId.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedClientId = clientId.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.clientId = trimmedClientId.isEmpty ? GoogleTasksService.builtInClientId : trimmedClientId
         self.clientSecret = clientSecret.trimmingCharacters(in: .whitespacesAndNewlines)
         self.refreshToken = refreshToken.trimmingCharacters(in: .whitespacesAndNewlines)
         self.accountEmail = accountEmail.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -138,8 +139,13 @@ public struct GoogleTasksConfigEnvelope: Codable, Equatable, Sendable {
         self.updatedAt = updatedAt
     }
 
+    public var effectiveClientId: String {
+        let clean = clientId.trimmingCharacters(in: .whitespacesAndNewlines)
+        return clean.isEmpty ? GoogleTasksService.builtInClientId : clean
+    }
+
     public var isConnected: Bool {
-        !clientId.isEmpty && !refreshToken.isEmpty
+        !refreshToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     public static func capDeduplicated(_ ids: [String], limit: Int) -> [String] {
@@ -201,6 +207,8 @@ private final class WebAuthPresentationAnchorProvider: NSObject, ASWebAuthentica
 
 public actor GoogleTasksService {
     public static let shared = GoogleTasksService()
+    public static let builtInClientId = "116792699915-lml3ku71k6trif91v2joccbct0see2s0.apps.googleusercontent.com"
+    public static let builtInCallbackScheme = "com.googleusercontent.apps.116792699915-lml3ku71k6trif91v2joccbct0see2s0"
 
     private static let defaultsEnvelopeKey = "thingsbook_macos_google_tasks_config_v1"
     private static let keychainRefreshAccount = "google_tasks_refresh_token_v1"
@@ -285,12 +293,12 @@ public actor GoogleTasksService {
     }
 
     public func authorizeInteractively(
-        clientId rawClientId: String,
-        clientSecret rawClientSecret: String
+        clientId rawClientId: String = GoogleTasksService.builtInClientId,
+        clientSecret rawClientSecret: String = ""
     ) async throws -> (refreshToken: String, accessToken: String, email: String) {
-        let clientId = rawClientId.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedId = rawClientId.trimmingCharacters(in: .whitespacesAndNewlines)
+        let clientId = trimmedId.isEmpty ? Self.builtInClientId : trimmedId
         let clientSecret = rawClientSecret.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !clientId.isEmpty else { throw GoogleTasksError.missingClientId }
 
         let pkce = Self.generatePKCEPair()
         var stateBytes = [UInt8](repeating: 0, count: 16)
@@ -568,7 +576,7 @@ public actor GoogleTasksService {
         req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
 
         var items: [URLQueryItem] = [
-            URLQueryItem(name: "client_id", value: config.clientId),
+            URLQueryItem(name: "client_id", value: config.effectiveClientId),
             URLQueryItem(name: "refresh_token", value: config.refreshToken),
             URLQueryItem(name: "grant_type", value: "refresh_token")
         ]

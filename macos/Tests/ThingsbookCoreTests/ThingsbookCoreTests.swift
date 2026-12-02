@@ -409,12 +409,12 @@ final class ThingsbookCoreTests: XCTestCase {
     // MARK: - 7. v2.0.0-beta.11 AppUpdateService Beta Channel, Stable Isolation & Version Bump
 
     func testAppUpdateServiceSemanticVersioningAndBetaIsolationV181() {
-        XCTAssertEqual(AppUpdateService.currentVersion, "3.8.0")
-        XCTAssertEqual(AppUpdateService.displayVersion, "3.8.0")
-        XCTAssertEqual(AppUpdateService.currentBuildNumber, 140)
+        XCTAssertEqual(AppUpdateService.currentVersion, "3.8.1")
+        XCTAssertEqual(AppUpdateService.displayVersion, "3.8.1")
+        XCTAssertEqual(AppUpdateService.currentBuildNumber, 141)
         XCTAssertFalse(AppUpdateService.currentVersionIsPrerelease)
-        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.8.0", current: "3.7.2"))
-        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.8.0", current: "3.7.1"))
+        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.8.1", current: "3.8.0"))
+        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.8.1", current: "3.7.2"))
         XCTAssertFalse(AppUpdateService.resolveEffectiveIncludeBeta(requested: false))
         XCTAssertTrue(AppUpdateService.resolveEffectiveIncludeBeta(requested: true))
         XCTAssertFalse(AppUpdateService.isSemanticNewer(remote: "3.0.0-beta.19", current: "2.5.0", includeBeta: false))
@@ -8097,11 +8097,18 @@ final class ThingsbookCoreTests: XCTestCase {
         XCTAssertTrue(first.composedMarkdownNotes.contains("[✉️ Re: Q4 Architecture Contract](https://mail.google.com/mail/u/0/#inbox/193a8f12b)"))
         XCTAssertNotNil(first.dueEpochMillis)
 
-        // Verify iOS reverse-DNS scheme derivation & PKCE S256
+        // Verify iOS reverse-DNS scheme derivation, built-in thingsbook-prod client & PKCE S256
         XCTAssertEqual(
-            GoogleTasksService.reverseDNSClientScheme(for: "12345-abcde.apps.googleusercontent.com"),
-            "com.googleusercontent.apps.12345-abcde"
+            GoogleTasksService.builtInClientId,
+            "116792699915-lml3ku71k6trif91v2joccbct0see2s0.apps.googleusercontent.com"
         )
+        XCTAssertEqual(
+            GoogleTasksService.reverseDNSClientScheme(for: GoogleTasksService.builtInClientId),
+            GoogleTasksService.builtInCallbackScheme
+        )
+        XCTAssertEqual(GoogleTasksConfigEnvelope().effectiveClientId, GoogleTasksService.builtInClientId)
+        XCTAssertFalse(GoogleTasksConfigEnvelope().isConnected)
+        XCTAssertTrue(GoogleTasksConfigEnvelope(refreshToken: "rt-1").isConnected)
         let pkce = GoogleTasksService.generatePKCEPair()
         XCTAssertFalse(pkce.verifier.isEmpty)
         XCTAssertFalse(pkce.challenge.isEmpty)

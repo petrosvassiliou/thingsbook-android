@@ -513,15 +513,6 @@ fun ThingsSettingsModal(
                     border = BorderStroke(0.75.dp, colors.hairlineDivider),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    var clientIdInput by remember(googleTasksConfig.clientId) {
-                        mutableStateOf(googleTasksConfig.clientId)
-                    }
-                    var clientSecretInput by remember(googleTasksConfig.clientSecret) {
-                        mutableStateOf(googleTasksConfig.clientSecret)
-                    }
-                    var showSetupFields by remember(googleTasksConfig.isConnected) {
-                        mutableStateOf(false)
-                    }
                     var listDropdownExpanded by remember { mutableStateOf(false) }
                     var afterImportExpanded by remember { mutableStateOf(false) }
 
@@ -542,14 +533,6 @@ fun ThingsSettingsModal(
                                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
                                     color = colors.secondaryText
                                 )
-                                if (googleTasksConfig.isConnected && googleTasksConfig.accountEmail.isNotBlank()) {
-                                    Spacer(modifier = Modifier.height(3.dp))
-                                    Text(
-                                        text = googleTasksConfig.accountEmail,
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                        color = colors.primaryText
-                                    )
-                                }
                             }
                             Spacer(modifier = Modifier.width(8.dp))
                             val statusColor = if (googleTasksConfig.isConnected) Color(0xFF1E9E52) else colors.secondaryText
@@ -558,13 +541,14 @@ fun ThingsSettingsModal(
                                 color = statusColor.copy(alpha = 0.14f)
                             ) {
                                 Text(
-                                    text = stringResource(
-                                        if (googleTasksConfig.isConnected) {
-                                            R.string.v38_gtasks_status_connected
-                                        } else {
-                                            R.string.v38_gtasks_status_disconnected
-                                        }
-                                    ),
+                                    text = if (googleTasksConfig.isConnected) {
+                                        stringResource(
+                                            R.string.v38_gtasks_status_connected,
+                                            googleTasksConfig.accountEmail.ifBlank { "Google" }
+                                        )
+                                    } else {
+                                        stringResource(R.string.v38_gtasks_status_disconnected)
+                                    },
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                     color = statusColor,
                                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
@@ -776,75 +760,25 @@ fun ThingsSettingsModal(
                                 }
                             }
                         } else {
-                            if (!showSetupFields) {
-                                Button(
-                                    onClick = { showSetupFields = true },
-                                    shape = RoundedCornerShape(9.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = colors.thingsBlue)
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.v38_gtasks_connect_btn),
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            Button(
+                                onClick = { onConnectGoogleTasks("", "") },
+                                enabled = !isGoogleTasksLoading,
+                                shape = RoundedCornerShape(9.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = colors.thingsBlue)
+                            ) {
+                                if (isGoogleTasksLoading) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(14.dp),
+                                        strokeWidth = 2.dp,
                                         color = Color.White
                                     )
+                                    Spacer(modifier = Modifier.width(6.dp))
                                 }
-                            } else {
                                 Text(
-                                    text = stringResource(R.string.v38_gtasks_setup_hint),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                                    color = colors.secondaryText
+                                    text = stringResource(R.string.v38_gtasks_connect_btn),
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = Color.White
                                 )
-                                OutlinedTextField(
-                                    value = clientIdInput,
-                                    onValueChange = { clientIdInput = it },
-                                    label = { Text(stringResource(R.string.v38_gtasks_client_id_label)) },
-                                    placeholder = { Text(stringResource(R.string.v38_gtasks_client_id_placeholder)) },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                                OutlinedTextField(
-                                    value = clientSecretInput,
-                                    onValueChange = { clientSecretInput = it },
-                                    label = { Text(stringResource(R.string.v38_gtasks_client_secret_label)) },
-                                    visualTransformation = PasswordVisualTransformation(),
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Button(
-                                        onClick = { onConnectGoogleTasks(clientIdInput, clientSecretInput) },
-                                        enabled = !isGoogleTasksLoading,
-                                        shape = RoundedCornerShape(9.dp),
-                                        colors = ButtonDefaults.buttonColors(containerColor = colors.thingsBlue)
-                                    ) {
-                                        if (isGoogleTasksLoading) {
-                                            CircularProgressIndicator(
-                                                modifier = Modifier.size(14.dp),
-                                                strokeWidth = 2.dp,
-                                                color = Color.White
-                                            )
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                        }
-                                        Text(
-                                            text = stringResource(R.string.v38_gtasks_connect_btn),
-                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                            color = Color.White
-                                        )
-                                    }
-                                    OutlinedButton(
-                                        onClick = { showSetupFields = false },
-                                        shape = RoundedCornerShape(9.dp)
-                                    ) {
-                                        Text(
-                                            text = stringResource(R.string.action_cancel),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = colors.secondaryText
-                                        )
-                                    }
-                                }
                             }
                         }
 

@@ -9,6 +9,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,7 +41,9 @@ import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.FileUpload
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
@@ -131,6 +134,10 @@ fun ThingsSettingsModal(
     workdayStartMinutes: Int = com.pv.thingsbook.domain.model.DEFAULT_WORKDAY_START_MINUTES,
     workdayEndMinutes: Int = com.pv.thingsbook.domain.model.DEFAULT_WORKDAY_END_MINUTES,
     onSetWorkdayBounds: (Int, Int) -> Unit = { _, _ -> },
+    weekendWorkMinutes: Int = com.pv.thingsbook.domain.model.DEFAULT_WEEKEND_WORK_MINUTES,
+    onSetWeekendWorkMinutes: (Int) -> Unit = {},
+    areas: List<com.pv.thingsbook.domain.model.Area> = emptyList(),
+    onSetAreaPrivate: (String, Boolean) -> Unit = { _, _ -> },
     biometricAppLockEnabled: Boolean = false,
     onSetBiometricAppLockEnabled: (Boolean) -> Unit = {},
     autoCheckUpdatesEnabled: Boolean = true,
@@ -736,7 +743,7 @@ fun ThingsSettingsModal(
                                 workdayStartMinutes,
                                 workdayEndMinutes
                             )
-                            val dailyCapFmt = com.pv.thingsbook.domain.model.formatDurationCompact(normEnd - normStart)
+                            val dailyCapFmt = com.pv.thingsbook.domain.model.formatHoursMinutes(normEnd - normStart)
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -864,6 +871,122 @@ fun ThingsSettingsModal(
                                             )
                                         }
                                     }
+                                }
+                            }
+
+                            // v3.7 Weekend Capacity + Synced Private Areas Exclusion
+                            var weekendExpanded by remember { mutableStateOf(false) }
+                            val weekendLabel = when {
+                                weekendWorkMinutes == com.pv.thingsbook.domain.model.WEEKEND_WORK_OFF ->
+                                    stringResource(R.string.v37_weekend_off_mon_fri)
+                                weekendWorkMinutes < 0 ->
+                                    stringResource(R.string.v37_weekend_same_as_workday)
+                                else ->
+                                    com.pv.thingsbook.domain.model.formatHoursMinutes(weekendWorkMinutes)
+                            }
+                            Box(modifier = Modifier.fillMaxWidth()) {
+                                Surface(
+                                    shape = RoundedCornerShape(9.dp),
+                                    color = colors.cardSurface,
+                                    border = BorderStroke(0.75.dp, colors.hairlineDivider),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { weekendExpanded = true }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.v37_weekend_capacity_label),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = colors.secondaryText
+                                        )
+                                        Text(
+                                            text = weekendLabel,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = colors.primaryText
+                                        )
+                                    }
+                                }
+                                DropdownMenu(
+                                    expanded = weekendExpanded,
+                                    onDismissRequest = { weekendExpanded = false }
+                                ) {
+                                    com.pv.thingsbook.domain.model.WEEKEND_WORK_OPTIONS_MINUTES.forEach { optMins ->
+                                        val optText = when {
+                                            optMins == com.pv.thingsbook.domain.model.WEEKEND_WORK_OFF ->
+                                                stringResource(R.string.v37_weekend_off_mon_fri)
+                                            optMins < 0 ->
+                                                stringResource(R.string.v37_weekend_same_as_workday)
+                                            else ->
+                                                com.pv.thingsbook.domain.model.formatHoursMinutes(optMins)
+                                        }
+                                        DropdownMenuItem(
+                                            text = { Text(optText) },
+                                            onClick = {
+                                                weekendExpanded = false
+                                                onSetWeekendWorkMinutes(optMins)
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (areas.isNotEmpty()) {
+                                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Text(
+                                        text = stringResource(R.string.v37_private_areas_label),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = colors.secondaryText
+                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        areas.forEach { area ->
+                                            Surface(
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = if (area.isPrivate) colors.thingsBlue.copy(alpha = 0.14f) else colors.cardSurface,
+                                                border = BorderStroke(
+                                                    0.75.dp,
+                                                    if (area.isPrivate) colors.thingsBlue.copy(alpha = 0.5f) else colors.hairlineDivider
+                                                ),
+                                                modifier = Modifier.clickable {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    onSetAreaPrivate(area.id, !area.isPrivate)
+                                                }
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = if (area.isPrivate) Icons.Outlined.Lock else Icons.Outlined.Folder,
+                                                        contentDescription = null,
+                                                        tint = if (area.isPrivate) colors.thingsBlue else colors.secondaryText,
+                                                        modifier = Modifier.size(13.dp)
+                                                    )
+                                                    Text(
+                                                        text = area.title,
+                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                            fontWeight = if (area.isPrivate) FontWeight.Bold else FontWeight.Medium
+                                                        ),
+                                                        color = if (area.isPrivate) colors.thingsBlue else colors.primaryText
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                    Text(
+                                        text = stringResource(R.string.v37_private_exclude_desc),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                        color = colors.secondaryText
+                                    )
                                 }
                             }
                         }

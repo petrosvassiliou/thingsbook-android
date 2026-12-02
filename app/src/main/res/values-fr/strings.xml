@@ -668,4 +668,13 @@
     <string name="v33_filter_in_progress_only">En cours uniquement</string>
     <string name="v33_project_in_progress_count">%1$d en cours</string>
     <string name="v33_cmd_toggle_in_progress">Basculer « En cours » sur la tâche sélectionnée</string>
+    <string name="v37_weekend_capacity_label">Week-end</string>
+    <string name="v37_weekend_off_mon_fri">Repos (lun.–ven.)</string>
+    <string name="v37_weekend_same_as_workday">Comme jour ouvré</string>
+    <string name="v37_weekend_rest_badge">Week-end libre</string>
+    <string name="v37_private_badge">Privé</string>
+    <string name="v37_mark_private">Marquer comme privé</string>
+    <string name="v37_clear_private">Retirer « Privé »</string>
+    <string name="v37_private_exclude_desc">Les éléments privés sont synchronisés et exclus de la capacité quotidienne et de la charge sur 7 jours.</string>
+    <string name="v37_private_areas_label">Domaines privés (exclus de la capacité)</string>
 </resources>

@@ -127,6 +127,7 @@ import com.pv.thingsbook.domain.model.TaskStatus
 import com.pv.thingsbook.domain.model.TimeblockScheduleUtils
 import com.pv.thingsbook.domain.model.TodayTimelineEntry
 import com.pv.thingsbook.domain.model.formatDurationCompact
+import com.pv.thingsbook.domain.model.formatHoursMinutes
 import com.pv.thingsbook.domain.model.isTaskActivelyBlocked
 import com.pv.thingsbook.domain.parser.ParsedSmartSyntax
 import com.pv.thingsbook.domain.parser.SmartSyntaxParser
@@ -234,6 +235,7 @@ fun WorkspaceInspectorPanel(
     onTogglePin: (String) -> Unit,
     onToggleMilestone: (String, Boolean) -> Unit,
     onToggleInProgress: (String) -> Unit = {},
+    onTogglePrivate: (String, Boolean) -> Unit = { _, _ -> },
     onUpdateDuration: (String, Int?) -> Unit,
     onUpdateEffort: (String, String?) -> Unit,
     onUpdateBlockedBy: (String, List<String>) -> Unit = { _, _ -> },
@@ -302,6 +304,7 @@ fun WorkspaceInspectorPanel(
                 onTogglePin = onTogglePin,
                 onToggleMilestone = onToggleMilestone,
                 onToggleInProgress = onToggleInProgress,
+                onTogglePrivate = onTogglePrivate,
                 onUpdateDuration = onUpdateDuration,
                 onUpdateEffort = onUpdateEffort,
                 onUpdateBlockedBy = onUpdateBlockedBy,
@@ -402,6 +405,7 @@ private fun SelectedTaskInspectorContent(
     onTogglePin: (String) -> Unit,
     onToggleMilestone: (String, Boolean) -> Unit,
     onToggleInProgress: (String) -> Unit = {},
+    onTogglePrivate: (String, Boolean) -> Unit = { _, _ -> },
     onUpdateDuration: (String, Int?) -> Unit,
     onUpdateEffort: (String, String?) -> Unit,
     onUpdateBlockedBy: (String, List<String>) -> Unit,
@@ -1493,6 +1497,19 @@ private fun SelectedTaskInspectorContent(
                         showDependenciesDialog = true
                     }
                 )
+
+                // Private Flag Pill (synced across devices; excludes task from workday capacity)
+                ThingsTagPill(
+                    title = "🔒 ${stringResource(if (selectedTask.isPrivate) R.string.v37_private_badge else R.string.v37_mark_private)}",
+                    isGhost = !selectedTask.isPrivate,
+                    containerColor = if (selectedTask.isPrivate) colors.thingsBlueSoft else null,
+                    contentColor = if (selectedTask.isPrivate) colors.thingsBlue else null,
+                    borderColor = if (selectedTask.isPrivate) colors.thingsBlue.copy(alpha = 0.35f) else null,
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onTogglePrivate(selectedTask.id, !selectedTask.isPrivate)
+                    }
+                )
             }
 
             // Area › Project › Heading (Phase) Container Breadcrumb + Move Dialog + Jump Button (↗)
@@ -2535,8 +2552,8 @@ private fun WorkspaceOverviewInspectorContent(
                     )
                 }
 
-                val plannedFmt = if (todayPlannedMinutes > 0) formatDurationCompact(todayPlannedMinutes) else "0m"
-                val freeFmt = if (todayFreeMinutes > 0) formatDurationCompact(todayFreeMinutes) else "0m"
+                val plannedFmt = if (todayPlannedMinutes > 0) formatHoursMinutes(todayPlannedMinutes) else "0m"
+                val freeFmt = if (todayFreeMinutes > 0) formatHoursMinutes(todayFreeMinutes) else "0m"
                 val capacityLabel = if (calendarEventsEnabled) {
                     stringResource(R.string.v30_today_capacity_summary, plannedFmt, freeFmt)
                 } else {

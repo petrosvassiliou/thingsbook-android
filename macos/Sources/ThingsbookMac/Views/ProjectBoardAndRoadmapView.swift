@@ -4047,10 +4047,10 @@ public struct SevenDayWorkloadStripCard: View {
         let maxOverload = visibleDays.filter(\.isOverloaded).map(\.overloadedByMinutes).max() ?? 0
         let statusTint = maxOverload > 0 ? ThingsMacPalette.deadlineCrimson : ThingsMacPalette.logbookGreen
         let statusText = maxOverload > 0
-            ? store.trf("v31_workload_overloaded_short", TaskItem.formatCompactDuration(maxOverload))
+            ? store.trf("v31_workload_overloaded_short", TaskItem.formatHoursMinutes(maxOverload))
             : store.tr("v31_workload_balanced")
         let statusTooltip = maxOverload > 0
-            ? store.trf("v31_workload_overloaded_by", TaskItem.formatCompactDuration(maxOverload))
+            ? store.trf("v31_workload_overloaded_by", TaskItem.formatHoursMinutes(maxOverload))
             : store.tr("v31_workload_balanced")
 
         VStack(alignment: .leading, spacing: compact ? 8 : 10) {
@@ -4101,16 +4101,22 @@ public struct SevenDayWorkloadStripCard: View {
             if day.totalUsedMinutes > 0 { return ThingsMacPalette.accentBlue }
             return Color.primary.opacity(0.10)
         }()
-        let plannedLabel = day.plannedTaskMinutes > 0
-            ? TaskItem.formatCompactDuration(day.plannedTaskMinutes)
-            : "0m"
+        let plannedLabel: String = {
+            if day.plannedTaskMinutes > 0 {
+                return TaskItem.formatHoursMinutes(day.plannedTaskMinutes)
+            }
+            return day.totalWorkdayMinutes <= 0 ? "–" : "0m"
+        }()
         let weekdayStr = shortWeekday(for: day.epochDay)
         let tooltipText: String = {
             if day.isOverloaded {
-                return "\(weekdayStr): \(store.trf("v31_workload_overloaded_by", TaskItem.formatCompactDuration(day.overloadedByMinutes)))"
+                return "\(weekdayStr): \(store.trf("v31_workload_overloaded_by", TaskItem.formatHoursMinutes(day.overloadedByMinutes)))"
             }
-            let plannedStr = TaskItem.formatCompactDuration(day.plannedTaskMinutes)
-            let freeStr = TaskItem.formatCompactDuration(day.freeWorkdayMinutes)
+            if day.totalWorkdayMinutes <= 0 && day.plannedTaskMinutes == 0 {
+                return "\(weekdayStr): \(store.tr("v37_weekend_rest_badge"))"
+            }
+            let plannedStr = TaskItem.formatHoursMinutes(day.plannedTaskMinutes)
+            let freeStr = TaskItem.formatHoursMinutes(day.freeWorkdayMinutes)
             return "\(weekdayStr): \(store.trf("v30_today_capacity_summary", plannedStr, freeStr))"
         }()
 

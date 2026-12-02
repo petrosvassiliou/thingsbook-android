@@ -610,6 +610,12 @@ public struct SidebarView: View {
                             .foregroundStyle(selected ? ThingsMacPalette.accentBlue : .primary)
                             .lineLimit(1)
 
+                        if area.isPrivate {
+                            Image(systemName: "lock.fill")
+                                .font(.system(size: 9.5, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                        }
+
                         Spacer()
                     }
                     .contentShape(Rectangle())
@@ -687,6 +693,14 @@ public struct SidebarView: View {
                 Button(store.tr("areas_rename_label")) {
                     store.editingArea = area
                 }
+                Button {
+                    store.setAreaPrivate(area.id, isPrivate: !area.isPrivate)
+                } label: {
+                    Label(
+                        store.tr(area.isPrivate ? "v37_clear_private" : "v37_mark_private"),
+                        systemImage: area.isPrivate ? "lock.open" : "lock.fill"
+                    )
+                }
                 Divider()
                 Button(role: .destructive) {
                     try? store.database.deleteArea(area.id)
@@ -740,6 +754,12 @@ public struct SidebarView: View {
                         .fill(ThingsMacPalette.somedayAmber)
                         .frame(width: 6, height: 6)
                         .thingsTooltip(statusHelpText)
+                }
+
+                if proj.isPrivate {
+                    Image(systemName: "lock.fill")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(.secondary)
                 }
 
                 if proj.deadline != nil {
@@ -802,6 +822,14 @@ public struct SidebarView: View {
             Divider()
             Button(store.tr("project_edit_title")) {
                 store.editingProject = proj
+            }
+            Button {
+                store.setProjectPrivate(proj.id, isPrivate: !proj.isPrivate)
+            } label: {
+                Label(
+                    store.tr(proj.isPrivate ? "v37_clear_private" : "v37_mark_private"),
+                    systemImage: proj.isPrivate ? "lock.open" : "lock.fill"
+                )
             }
             Button(store.tr("v2_save_as_template")) {
                 store.saveProjectAsTemplate(proj.id)

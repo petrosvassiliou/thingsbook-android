@@ -237,6 +237,7 @@ class ThingsRepository @Inject constructor(
                             tagIds = decodeStringList(entity.tagIdsJson),
                             workspaceId = entity.workspaceId,
                             viewMode = entity.viewMode,
+                            isPrivate = entity.isPrivate,
                             createdAt = entity.createdAt,
                             updatedAt = entity.updatedAt,
                             isDeleted = entity.isDeleted
@@ -400,6 +401,7 @@ class ThingsRepository @Inject constructor(
                         tagIds = decodeStringList(entity.tagIdsJson),
                         workspaceId = entity.workspaceId,
                         viewMode = entity.viewMode,
+                        isPrivate = entity.isPrivate,
                         totalTaskCount = tuple?.totalTaskCount ?: 0,
                         completedTaskCount = tuple?.completedTaskCount ?: 0,
                         inProgressTaskCount = tuple?.inProgressTaskCount ?: 0,
@@ -450,6 +452,7 @@ class ThingsRepository @Inject constructor(
         isPinned: Boolean? = null,
         isMilestone: Boolean? = null,
         isInProgress: Boolean? = null,
+        isPrivate: Boolean? = null,
         effortLevel: String? = null,
         blockedByTaskIds: List<String>? = null,
         workspaceId: String? = null,
@@ -484,6 +487,7 @@ class ThingsRepository @Inject constructor(
         } else {
             isInProgress ?: existing?.isInProgress ?: false
         }
+        val resolvedIsPrivate = isPrivate ?: existing?.isPrivate ?: false
         val resolvedEffortLevel = if (effortLevel != null) {
             EffortLevel.normalize(effortLevel)
         } else {
@@ -519,6 +523,7 @@ class ThingsRepository @Inject constructor(
             isPinned = resolvedIsPinned,
             isMilestone = resolvedIsMilestone,
             isInProgress = resolvedIsInProgress,
+            isPrivate = resolvedIsPrivate,
             effortLevel = resolvedEffortLevel,
             blockedByJson = resolvedBlockedByJson,
             workspaceId = resolvedWorkspaceId,
@@ -594,6 +599,36 @@ class ThingsRepository @Inject constructor(
         database.taskDao().updateTaskInProgress(cleanId, next, updatedAt)
         syncRepository.triggerBackgroundSync()
         return next
+    }
+
+    suspend fun setTaskPrivate(taskId: String, isPrivate: Boolean) {
+        val cleanId = taskId.trim()
+        if (cleanId.isEmpty()) return
+        val existing = database.taskDao().getById(cleanId) ?: return
+        if (existing.isDeleted || existing.isPrivate == isPrivate) return
+        val updatedAt = maxOf(System.currentTimeMillis(), existing.updatedAt + 1L)
+        database.taskDao().upsert(existing.copy(isPrivate = isPrivate, updatedAt = updatedAt, isDirty = true))
+        syncRepository.triggerBackgroundSync()
+    }
+
+    suspend fun setProjectPrivate(projectId: String, isPrivate: Boolean) {
+        val cleanId = projectId.trim()
+        if (cleanId.isEmpty()) return
+        val existing = database.projectDao().getById(cleanId) ?: return
+        if (existing.isDeleted || existing.isPrivate == isPrivate) return
+        val updatedAt = maxOf(System.currentTimeMillis(), existing.updatedAt + 1L)
+        database.projectDao().upsert(existing.copy(isPrivate = isPrivate, updatedAt = updatedAt, isDirty = true))
+        syncRepository.triggerBackgroundSync()
+    }
+
+    suspend fun setAreaPrivate(areaId: String, isPrivate: Boolean) {
+        val cleanId = areaId.trim()
+        if (cleanId.isEmpty()) return
+        val existing = database.areaDao().getById(cleanId) ?: return
+        if (existing.isDeleted || existing.isPrivate == isPrivate) return
+        val updatedAt = maxOf(System.currentTimeMillis(), existing.updatedAt + 1L)
+        database.areaDao().upsert(existing.copy(isPrivate = isPrivate, updatedAt = updatedAt, isDirty = true))
+        syncRepository.triggerBackgroundSync()
     }
 
     suspend fun setTasksPinned(taskIds: Collection<String>, isPinned: Boolean) {
@@ -2252,7 +2287,8 @@ class ThingsRepository @Inject constructor(
         deadline: Long? = null,
         tagIds: List<String> = emptyList(),
         workspaceId: String? = null,
-        viewMode: String? = null
+        viewMode: String? = null,
+        isPrivate: Boolean? = null
     ): String {
         val trimmedTitle = title.trim()
         if (trimmedTitle.isEmpty()) return id
@@ -2279,6 +2315,7 @@ class ThingsRepository @Inject constructor(
             tagIdsJson = json.encodeToString(tagIds),
             workspaceId = workspaceId ?: existing?.workspaceId,
             viewMode = viewMode ?: existing?.viewMode,
+            isPrivate = isPrivate ?: existing?.isPrivate ?: false,
             createdAt = existing?.createdAt ?: now,
             updatedAt = now,
             isDeleted = false,
@@ -5343,6 +5380,7 @@ class ThingsRepository @Inject constructor(
                         title = a.title,
                         sortOrder = if (a.sortOrder.isFinite()) a.sortOrder else 0.0,
                         tagIdsJson = a.tagIdsJson,
+                        isPrivate = a.isPrivate,
                         createdAt = a.createdAt,
                         updatedAt = a.updatedAt
                     )
@@ -5363,6 +5401,7 @@ class ThingsRepository @Inject constructor(
                         tagIdsJson = p.tagIdsJson,
                         workspaceId = p.workspaceId,
                         viewMode = p.viewMode,
+                        isPrivate = p.isPrivate,
                         createdAt = p.createdAt,
                         updatedAt = p.updatedAt
                     )
@@ -5396,6 +5435,7 @@ class ThingsRepository @Inject constructor(
                         isPinned = t.isPinned,
                         isMilestone = t.isMilestone,
                         isInProgress = t.status == TaskStatus.OPEN && t.isInProgress,
+                        isPrivate = t.isPrivate,
                         effortLevel = t.effortLevel,
                         blockedByJson = t.blockedByJson,
                         workspaceId = t.workspaceId,
@@ -5525,6 +5565,7 @@ class ThingsRepository @Inject constructor(
                     title = a.title.trim(),
                     sortOrder = if (a.sortOrder.isFinite()) a.sortOrder else 0.0,
                     tagIdsJson = json.encodeToString(cleanAreaTags),
+                    isPrivate = a.isPrivate,
                     createdAt = a.createdAt.takeIf { it > 0L } ?: now,
                     updatedAt = a.updatedAt.takeIf { it > 0L } ?: now,
                     isDeleted = false,
@@ -5561,6 +5602,7 @@ class ThingsRepository @Inject constructor(
                     tagIdsJson = json.encodeToString(combinedTagIds),
                     workspaceId = p.workspaceId?.trim()?.takeIf { it.isNotEmpty() },
                     viewMode = p.viewMode?.trim()?.takeIf { it.isNotEmpty() },
+                    isPrivate = p.isPrivate,
                     createdAt = p.createdAt.takeIf { it > 0L } ?: now,
                     updatedAt = p.updatedAt.takeIf { it > 0L } ?: now,
                     isDeleted = false,
@@ -5649,6 +5691,7 @@ class ThingsRepository @Inject constructor(
                     isPinned = t.isPinned,
                     isMilestone = t.isMilestone,
                     isInProgress = taskStatus == TaskStatus.OPEN && t.isInProgress,
+                    isPrivate = t.isPrivate,
                     effortLevel = EffortLevel.normalize(t.effortLevel),
                     blockedByJson = json.encodeToString(cleanBlockedByIds),
                     workspaceId = t.workspaceId?.trim()?.takeIf { it.isNotEmpty() },
@@ -5815,6 +5858,7 @@ class ThingsRepository @Inject constructor(
         isPinned = task.isPinned,
         isMilestone = task.isMilestone,
         isInProgress = task.status == TaskStatus.OPEN && !task.isDeleted && task.isInProgress,
+        isPrivate = !task.isDeleted && task.isPrivate,
         effortLevel = task.effortLevel,
         blockedByTaskIds = decodeStringList(task.blockedByJson),
         workspaceId = task.workspaceId,
@@ -5884,6 +5928,7 @@ class ThingsRepository @Inject constructor(
         title = title,
         sortOrder = sortOrder,
         tagIds = decodeStringList(tagIdsJson),
+        isPrivate = !isDeleted && isPrivate,
         createdAt = createdAt,
         updatedAt = updatedAt,
         isDeleted = isDeleted
@@ -5904,6 +5949,7 @@ class ThingsRepository @Inject constructor(
         tagIds = decodeStringList(project.tagIdsJson),
         workspaceId = project.workspaceId,
         viewMode = project.viewMode,
+        isPrivate = !project.isDeleted && project.isPrivate,
         totalTaskCount = totalTaskCount,
         completedTaskCount = completedTaskCount,
         inProgressTaskCount = inProgressTaskCount,

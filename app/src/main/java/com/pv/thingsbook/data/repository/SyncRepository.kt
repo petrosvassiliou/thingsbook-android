@@ -765,7 +765,7 @@ class SyncRepository @Inject constructor(
         if (shouldRemoteWin(local?.updatedAt, local?.isDirty == true, dto.updatedAt, nowMillis)) {
             val localWasPurged = local != null && local.isDeleted && local.title.isEmpty() && local.notes.isEmpty()
             val effectiveDto = if (dto.isDeleted && localWasPurged) dto.copy(purgedFromTrash = true) else dto
-            val baseEntity = effectiveDto.toEntity()
+            val baseEntity = effectiveDto.toEntity(local)
             val keepLocalV30Proj = effectiveDto.omittedV30ProjectFields &&
                 !(effectiveDto.isDeleted && effectiveDto.purgedFromTrash) &&
                 local != null
@@ -1701,7 +1701,7 @@ class SyncRepository @Inject constructor(
                 val local = database.areaDao().getById(dto.id)
                 val clamped = clampRemoteTimestamp(dto.updatedAt, nowMillis)
                 if (shouldRemoteWin(local?.updatedAt, local?.isDirty == true, dto.updatedAt, nowMillis)) {
-                    database.areaDao().upsert(dto.toEntity().copy(updatedAt = clamped))
+                    database.areaDao().upsert(dto.toEntity(local).copy(updatedAt = clamped))
                 }
                 if (clamped > maxTimestamp) maxTimestamp = clamped
             }
@@ -2192,7 +2192,7 @@ class SyncRepository @Inject constructor(
                 val local = database.areaDao().getById(dto.id)
                 val clamped = clampRemoteTimestamp(dto.updatedAt, nowMillis)
                 if (shouldRemoteWin(local?.updatedAt, local?.isDirty == true, dto.updatedAt, nowMillis)) {
-                    database.areaDao().upsert(dto.toEntity().copy(updatedAt = clamped))
+                    database.areaDao().upsert(dto.toEntity(local).copy(updatedAt = clamped))
                 }
                 if (clamped > maxAreas) maxAreas = clamped
             }
@@ -2453,7 +2453,7 @@ class SyncRepository @Inject constructor(
                                             val local = database.areaDao().getById(dto.id)
                                             val clamped = clampRemoteTimestamp(dto.updatedAt, nowMillis)
                                             if (shouldRemoteWin(local?.updatedAt, local?.isDirty == true, dto.updatedAt, nowMillis)) {
-                                                database.areaDao().upsert(dto.toEntity().copy(updatedAt = clamped))
+                                                database.areaDao().upsert(dto.toEntity(local).copy(updatedAt = clamped))
                                             }
                                             changed = true
                                         }

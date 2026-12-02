@@ -1178,6 +1178,7 @@ public actor FirebaseCloudSyncService {
                 "title": Self.fsString(area.title),
                 "sortOrder": Self.fsDouble(area.sortOrder),
                 "tagIds": Self.fsStringArray(area.tagIds),
+                "isPrivate": Self.fsBool(!area.isDeleted && area.isPrivate),
                 "createdAt": Self.fsInt(area.createdAt),
                 "updatedAt": Self.fsInt(area.updatedAt),
                 "isDeleted": Self.fsBool(area.isDeleted)
@@ -1201,6 +1202,7 @@ public actor FirebaseCloudSyncService {
                 "tagIds": Self.fsStringArray(proj.tagIds),
                 "workspaceId": Self.fsNullableString(isPurged ? nil : proj.workspaceId),
                 "viewMode": Self.fsNullableString(isPurged ? nil : proj.viewMode),
+                "isPrivate": Self.fsBool(!proj.isDeleted && proj.isPrivate),
                 "createdAt": Self.fsInt(proj.createdAt),
                 "updatedAt": Self.fsInt(proj.updatedAt),
                 "isDeleted": Self.fsBool(proj.isDeleted),
@@ -1251,6 +1253,7 @@ public actor FirebaseCloudSyncService {
                 "isPinned": Self.fsBool(!task.isDeleted && task.isPinned),
                 "isMilestone": Self.fsBool(!task.isDeleted && task.isMilestone),
                 "isInProgress": Self.fsBool(!task.isDeleted && task.status == .open && task.isInProgress),
+                "isPrivate": Self.fsBool(!task.isDeleted && task.isPrivate),
                 "effortLevel": Self.fsNullableString(task.isDeleted ? nil : task.effortLevel),
                 "blockedByTaskIds": Self.fsStringArray(task.isDeleted ? [] : task.blockedByTaskIds),
                 "workspaceId": Self.fsNullableString(task.isDeleted ? nil : task.workspaceId),
@@ -1502,6 +1505,7 @@ public actor FirebaseCloudSyncService {
                 "title": area.title,
                 "sortOrder": area.sortOrder,
                 "tagIds": area.tagIds,
+                "isPrivate": !area.isDeleted && area.isPrivate,
                 "createdAt": area.createdAt,
                 "updatedAt": area.updatedAt,
                 "isDeleted": area.isDeleted
@@ -1524,6 +1528,7 @@ public actor FirebaseCloudSyncService {
                 "tagIds": proj.tagIds,
                 "workspaceId": (isPurged ? nil : proj.workspaceId) as Any,
                 "viewMode": (isPurged ? nil : proj.viewMode) as Any,
+                "isPrivate": !proj.isDeleted && proj.isPrivate,
                 "createdAt": proj.createdAt,
                 "updatedAt": proj.updatedAt,
                 "isDeleted": proj.isDeleted,
@@ -1571,6 +1576,7 @@ public actor FirebaseCloudSyncService {
                 "isPinned": !task.isDeleted && task.isPinned,
                 "isMilestone": !task.isDeleted && task.isMilestone,
                 "isInProgress": !task.isDeleted && task.status == .open && task.isInProgress,
+                "isPrivate": !task.isDeleted && task.isPrivate,
                 "effortLevel": (task.isDeleted ? nil : task.effortLevel) as Any,
                 "blockedByTaskIds": task.isDeleted ? [] : task.blockedByTaskIds,
                 "workspaceId": (task.isDeleted ? nil : task.workspaceId) as Any,
@@ -1746,12 +1752,23 @@ public actor FirebaseCloudSyncService {
         let tmplMaps = tmplResult.docs
 
         let tags: [Tag] = tagMaps.compactMap(Self.parseTag)
-        let areas: [Area] = areaMaps.compactMap(Self.parseArea)
+        var omittedAreaPrivateIds = Set<String>()
+        let areas: [Area] = areaMaps.compactMap { map -> Area? in
+            guard let parsed = Self.parseAreaWithHints(map) else { return nil }
+            if parsed.omittedPrivate {
+                omittedAreaPrivateIds.insert(parsed.area.id)
+            }
+            return parsed.area
+        }
         var omittedProjectV30Ids = Set<String>()
+        var omittedProjectPrivateIds = Set<String>()
         let projects: [Project] = projMaps.compactMap { map -> Project? in
             guard let parsed = Self.parseProjectWithHints(map) else { return nil }
             if parsed.omittedV30Fields {
                 omittedProjectV30Ids.insert(parsed.project.id)
+            }
+            if parsed.omittedPrivate {
+                omittedProjectPrivateIds.insert(parsed.project.id)
             }
             return parsed.project
         }
@@ -1774,6 +1791,7 @@ public actor FirebaseCloudSyncService {
         var omittedV30TaskIds = Set<String>()
         var omittedActualMinutesIds = Set<String>()
         var omittedInProgressIds = Set<String>()
+        var omittedPrivateTaskIds = Set<String>()
         let tasks: [TaskItem] = taskMaps.compactMap { map -> TaskItem? in
             guard let parsed = Self.parseTaskWithHints(map) else { return nil }
             taskTagIds[parsed.task.id] = parsed.tagIds
@@ -1794,6 +1812,9 @@ public actor FirebaseCloudSyncService {
             }
             if parsed.omittedInProgress {
                 omittedInProgressIds.insert(parsed.task.id)
+            }
+            if parsed.omittedPrivate {
+                omittedPrivateTaskIds.insert(parsed.task.id)
             }
             return parsed.task
         }
@@ -1823,8 +1844,10 @@ public actor FirebaseCloudSyncService {
             let batch = RemoteDeltaBatch(
                 tags: tags,
                 areas: areas,
+                areaOmittedPrivateIds: omittedAreaPrivateIds,
                 projects: projects,
                 projectOmittedV30Ids: omittedProjectV30Ids,
+                projectOmittedPrivateIds: omittedProjectPrivateIds,
                 headings: headings,
                 headingOmittedStartDateIds: omittedHeadingStartDateIds,
                 headingOmittedEndDateIds: omittedHeadingEndDateIds,
@@ -1836,6 +1859,7 @@ public actor FirebaseCloudSyncService {
                 taskOmittedV30TaskIds: omittedV30TaskIds,
                 taskOmittedActualMinutesIds: omittedActualMinutesIds,
                 taskOmittedInProgressIds: omittedInProgressIds,
+                taskOmittedPrivateIds: omittedPrivateTaskIds,
                 checklistItems: checklists,
                 attachments: attachments,
                 projectTemplates: projectTemplates
@@ -1992,12 +2016,23 @@ public actor FirebaseCloudSyncService {
             }
 
             let tags = (batch["tags"] as? [[String: Any]] ?? []).compactMap(Self.parseTag)
-            let areas = (batch["areas"] as? [[String: Any]] ?? []).compactMap(Self.parseArea)
+            var omittedAreaPrivateIds = Set<String>()
+            let areas = (batch["areas"] as? [[String: Any]] ?? []).compactMap { m -> Area? in
+                guard let parsed = Self.parseAreaWithHints(m) else { return nil }
+                if parsed.omittedPrivate {
+                    omittedAreaPrivateIds.insert(parsed.area.id)
+                }
+                return parsed.area
+            }
             var omittedProjectV30Ids = Set<String>()
+            var omittedProjectPrivateIds = Set<String>()
             let projects = (batch["projects"] as? [[String: Any]] ?? []).compactMap { m -> Project? in
                 guard let parsed = Self.parseProjectWithHints(m) else { return nil }
                 if parsed.omittedV30Fields {
                     omittedProjectV30Ids.insert(parsed.project.id)
+                }
+                if parsed.omittedPrivate {
+                    omittedProjectPrivateIds.insert(parsed.project.id)
                 }
                 return parsed.project
             }
@@ -2020,6 +2055,7 @@ public actor FirebaseCloudSyncService {
             var omittedV30TaskIds = Set<String>()
             var omittedActualMinutesIds = Set<String>()
             var omittedInProgressIds = Set<String>()
+            var omittedPrivateTaskIds = Set<String>()
             let tasks = (batch["tasks"] as? [[String: Any]] ?? []).compactMap { m -> TaskItem? in
                 guard let parsed = Self.parseTaskWithHints(m) else { return nil }
                 taskTags[parsed.task.id] = parsed.tagIds
@@ -2041,6 +2077,9 @@ public actor FirebaseCloudSyncService {
                 if parsed.omittedInProgress {
                     omittedInProgressIds.insert(parsed.task.id)
                 }
+                if parsed.omittedPrivate {
+                    omittedPrivateTaskIds.insert(parsed.task.id)
+                }
                 return parsed.task
             }
             let checklists = (batch["checklistItems"] as? [[String: Any]] ?? []).compactMap(Self.parseChecklist)
@@ -2051,8 +2090,10 @@ public actor FirebaseCloudSyncService {
                 RemoteDeltaBatch(
                     tags: tags,
                     areas: areas,
+                    areaOmittedPrivateIds: omittedAreaPrivateIds,
                     projects: projects,
                     projectOmittedV30Ids: omittedProjectV30Ids,
+                    projectOmittedPrivateIds: omittedProjectPrivateIds,
                     headings: headings,
                     headingOmittedStartDateIds: omittedHeadingStartDateIds,
                     headingOmittedEndDateIds: omittedHeadingEndDateIds,
@@ -2064,6 +2105,7 @@ public actor FirebaseCloudSyncService {
                     taskOmittedV30TaskIds: omittedV30TaskIds,
                     taskOmittedActualMinutesIds: omittedActualMinutesIds,
                     taskOmittedInProgressIds: omittedInProgressIds,
+                    taskOmittedPrivateIds: omittedPrivateTaskIds,
                     checklistItems: checklists,
                     attachments: attachments,
                     projectTemplates: projectTemplates
@@ -2519,27 +2561,36 @@ public actor FirebaseCloudSyncService {
     }
 
     public static func parseArea(_ map: [String: Any]) -> Area? {
+        parseAreaWithHints(map)?.area
+    }
+
+    public static func parseAreaWithHints(_ map: [String: Any]) -> (area: Area, omittedPrivate: Bool)? {
         guard let id = asString(map["id"]) else { return nil }
-        return Area(
+        let isDeleted = asBool(map["isDeleted"])
+        let omittedPrivate = !map.keys.contains("isPrivate")
+        let area = Area(
             id: id,
             title: (map["title"] as? String) ?? "",
             sortOrder: asDouble(map["sortOrder"]),
             tagIds: asStringList(map["tagIds"]),
             createdAt: asInt64(map["createdAt"]) ?? 0,
             updatedAt: asInt64(map["updatedAt"]) ?? 0,
-            isDeleted: asBool(map["isDeleted"])
+            isDeleted: isDeleted,
+            isPrivate: !isDeleted && asBool(map["isPrivate"])
         )
+        return (area, omittedPrivate)
     }
 
     public static func parseProject(_ map: [String: Any]) -> Project? {
         parseProjectWithHints(map)?.project
     }
 
-    public static func parseProjectWithHints(_ map: [String: Any]) -> (project: Project, omittedV30Fields: Bool)? {
+    public static func parseProjectWithHints(_ map: [String: Any]) -> (project: Project, omittedV30Fields: Bool, omittedPrivate: Bool)? {
         guard let id = asString(map["id"]) else { return nil }
         let isDeleted = asBool(map["isDeleted"])
         let purged = isDeleted && asBool(map["purgedFromTrash"])
         let omittedV30Fields = !map.keys.contains("workspaceId") && !map.keys.contains("viewMode")
+        let omittedPrivate = !map.keys.contains("isPrivate")
         let project = Project(
             id: id,
             areaId: asString(map["areaId"]),
@@ -2557,9 +2608,10 @@ public actor FirebaseCloudSyncService {
             viewMode: purged ? nil : asString(map["viewMode"]),
             createdAt: asInt64(map["createdAt"]) ?? 0,
             updatedAt: asInt64(map["updatedAt"]) ?? 0,
-            isDeleted: isDeleted
+            isDeleted: isDeleted,
+            isPrivate: !isDeleted && !purged && asBool(map["isPrivate"])
         )
-        return (project, omittedV30Fields)
+        return (project, omittedV30Fields, omittedPrivate)
     }
 
     public static func parseHeading(_ map: [String: Any]) -> Heading? {
@@ -2587,7 +2639,7 @@ public actor FirebaseCloudSyncService {
 
     public static func parseTaskWithHints(
         _ map: [String: Any]
-    ) -> (task: TaskItem, tagIds: [String], omittedTimeblock: Bool, omittedPin: Bool, omittedMilestone: Bool, omittedV30Fields: Bool, omittedActualMinutes: Bool, omittedInProgress: Bool)? {
+    ) -> (task: TaskItem, tagIds: [String], omittedTimeblock: Bool, omittedPin: Bool, omittedMilestone: Bool, omittedV30Fields: Bool, omittedActualMinutes: Bool, omittedInProgress: Bool, omittedPrivate: Bool)? {
         guard let id = asString(map["id"]) else { return nil }
         var rule: RecurrenceRule? = nil
         if let recStr = asString(map["recurrenceRule"]), let data = recStr.data(using: .utf8) {
@@ -2607,6 +2659,7 @@ public actor FirebaseCloudSyncService {
             && !map.keys.contains("assigneeId")
         let omittedActualMinutes = !map.keys.contains("actualMinutes")
         let omittedInProgress = !map.keys.contains("isInProgress")
+        let omittedPrivate = !map.keys.contains("isPrivate")
 
         var blockedIds = asStringList(map["blockedByTaskIds"])
         if blockedIds.isEmpty,
@@ -2648,9 +2701,10 @@ public actor FirebaseCloudSyncService {
             createdAt: asInt64(map["createdAt"]) ?? 0,
             updatedAt: asInt64(map["updatedAt"]) ?? 0,
             isDeleted: isDeleted,
-            isInProgress: !isDeleted && normalizedStatus == .open && asBool(map["isInProgress"])
+            isInProgress: !isDeleted && normalizedStatus == .open && asBool(map["isInProgress"]),
+            isPrivate: !isDeleted && !purged && asBool(map["isPrivate"])
         )
-        return (task, tids, omittedTimeblock, omittedPin, omittedMilestone, omittedV30Fields, omittedActualMinutes, omittedInProgress)
+        return (task, tids, omittedTimeblock, omittedPin, omittedMilestone, omittedV30Fields, omittedActualMinutes, omittedInProgress, omittedPrivate)
     }
 
     public static func parseTask(_ map: [String: Any]) -> (TaskItem, [String])? {

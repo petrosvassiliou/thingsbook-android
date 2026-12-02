@@ -56,15 +56,31 @@ data class CloudDeltaBatchPayload(
     companion object {
         fun decodeWithHints(rawJson: String, codec: Json = firestoreJson): CloudDeltaBatchPayload {
             val base = codec.decodeFromString<CloudDeltaBatchPayload>(rawJson)
-            if (base.tasks.isEmpty() && base.headings.isEmpty() && base.projects.isEmpty()) return base
+            if (base.tasks.isEmpty() && base.headings.isEmpty() && base.projects.isEmpty() && base.areas.isEmpty()) return base
             val rootObj = runCatching { codec.parseToJsonElement(rawJson).jsonObject }.getOrNull()
                 ?: return base
+
+            var omittedPrivateAreaIds = emptySet<String>()
+            runCatching {
+                val arr = rootObj["areas"]?.jsonArray ?: return@runCatching
+                val aSet = HashSet<String>()
+                for (el in arr) {
+                    val obj = el.jsonObject
+                    val aid = obj["id"]?.jsonPrimitive?.content?.trim().orEmpty()
+                    if (aid.isEmpty()) continue
+                    if (!obj.containsKey("isPrivate")) {
+                        aSet.add(aid)
+                    }
+                }
+                omittedPrivateAreaIds = aSet
+            }
 
             var omittedTimeblockIds = emptySet<String>()
             var omittedPinIds = emptySet<String>()
             var omittedV30TaskIds = emptySet<String>()
             var omittedActualMinutesIds = emptySet<String>()
             var omittedInProgressIds = emptySet<String>()
+            var omittedPrivateTaskIds = emptySet<String>()
             runCatching {
                 val arr = rootObj["tasks"]?.jsonArray ?: return@runCatching
                 val tbSet = HashSet<String>()
@@ -72,6 +88,7 @@ data class CloudDeltaBatchPayload(
                 val v30Set = HashSet<String>()
                 val actSet = HashSet<String>()
                 val wipSet = HashSet<String>()
+                val privSet = HashSet<String>()
                 for (el in arr) {
                     val obj = el.jsonObject
                     val tid = obj["id"]?.jsonPrimitive?.content?.trim().orEmpty()
@@ -95,12 +112,16 @@ data class CloudDeltaBatchPayload(
                     if (!obj.containsKey("isInProgress")) {
                         wipSet.add(tid)
                     }
+                    if (!obj.containsKey("isPrivate")) {
+                        privSet.add(tid)
+                    }
                 }
                 omittedTimeblockIds = tbSet
                 omittedPinIds = pinSet
                 omittedV30TaskIds = v30Set
                 omittedActualMinutesIds = actSet
                 omittedInProgressIds = wipSet
+                omittedPrivateTaskIds = privSet
             }
 
             var omittedEndDateHeadingIds = emptySet<String>()
@@ -125,9 +146,11 @@ data class CloudDeltaBatchPayload(
             }
 
             var omittedV30ProjectIds = emptySet<String>()
+            var omittedPrivateProjectIds = emptySet<String>()
             runCatching {
                 val arr = rootObj["projects"]?.jsonArray ?: return@runCatching
                 val pSet = HashSet<String>()
+                val privPSet = HashSet<String>()
                 for (el in arr) {
                     val obj = el.jsonObject
                     val pid = obj["id"]?.jsonPrimitive?.content?.trim().orEmpty()
@@ -135,29 +158,52 @@ data class CloudDeltaBatchPayload(
                     if (!obj.containsKey("workspaceId") && !obj.containsKey("viewMode")) {
                         pSet.add(pid)
                     }
+                    if (!obj.containsKey("isPrivate")) {
+                        privPSet.add(pid)
+                    }
                 }
                 omittedV30ProjectIds = pSet
+                omittedPrivateProjectIds = privPSet
             }
 
             if (
+                omittedPrivateAreaIds.isEmpty() &&
                 omittedTimeblockIds.isEmpty() &&
                 omittedPinIds.isEmpty() &&
                 omittedV30TaskIds.isEmpty() &&
                 omittedActualMinutesIds.isEmpty() &&
                 omittedInProgressIds.isEmpty() &&
+                omittedPrivateTaskIds.isEmpty() &&
                 omittedEndDateHeadingIds.isEmpty() &&
                 omittedStartDateHeadingIds.isEmpty() &&
-                omittedV30ProjectIds.isEmpty()
+                omittedV30ProjectIds.isEmpty() &&
+                omittedPrivateProjectIds.isEmpty()
             ) {
                 return base
             }
 
             return base.copy(
-                projects = if (omittedV30ProjectIds.isEmpty()) {
+                areas = if (omittedPrivateAreaIds.isEmpty()) {
+                    base.areas
+                } else {
+                    base.areas.map { dto ->
+                        if (dto.id in omittedPrivateAreaIds) dto.copy(omittedPrivateField = true) else dto
+                    }
+                },
+                projects = if (omittedV30ProjectIds.isEmpty() && omittedPrivateProjectIds.isEmpty()) {
                     base.projects
                 } else {
                     base.projects.map { dto ->
-                        if (dto.id in omittedV30ProjectIds) dto.copy(omittedV30ProjectFields = true) else dto
+                        val omitV30 = dto.id in omittedV30ProjectIds
+                        val omitPriv = dto.id in omittedPrivateProjectIds
+                        if (omitV30 || omitPriv) {
+                            dto.copy(
+                                omittedV30ProjectFields = dto.omittedV30ProjectFields || omitV30,
+                                omittedPrivateField = dto.omittedPrivateField || omitPriv
+                            )
+                        } else {
+                            dto
+                        }
                     }
                 },
                 headings = if (omittedEndDateHeadingIds.isEmpty() && omittedStartDateHeadingIds.isEmpty()) {
@@ -181,7 +227,8 @@ data class CloudDeltaBatchPayload(
                     omittedPinIds.isEmpty() &&
                     omittedV30TaskIds.isEmpty() &&
                     omittedActualMinutesIds.isEmpty() &&
-                    omittedInProgressIds.isEmpty()
+                    omittedInProgressIds.isEmpty() &&
+                    omittedPrivateTaskIds.isEmpty()
                 ) {
                     base.tasks
                 } else {
@@ -191,13 +238,15 @@ data class CloudDeltaBatchPayload(
                         val omitV30 = dto.id in omittedV30TaskIds
                         val omitAct = dto.id in omittedActualMinutesIds
                         val omitWip = dto.id in omittedInProgressIds
-                        if (omitTb || omitPin || omitV30 || omitAct || omitWip) {
+                        val omitPriv = dto.id in omittedPrivateTaskIds
+                        if (omitTb || omitPin || omitV30 || omitAct || omitWip || omitPriv) {
                             dto.copy(
                                 omittedTimeblockFields = dto.omittedTimeblockFields || omitTb,
                                 omittedPinField = dto.omittedPinField || omitPin,
                                 omittedV30TaskFields = dto.omittedV30TaskFields || omitV30,
                                 omittedActualMinutesField = dto.omittedActualMinutesField || omitAct,
-                                omittedInProgressField = dto.omittedInProgressField || omitWip
+                                omittedInProgressField = dto.omittedInProgressField || omitWip,
+                                omittedPrivateField = dto.omittedPrivateField || omitPriv
                             )
                         } else {
                             dto
@@ -215,15 +264,23 @@ data class AreaFirestoreDto(
     val title: String = "",
     val sortOrder: Double = 0.0,
     val tagIds: List<String> = emptyList(),
+    val isPrivate: Boolean = false,
     val createdAt: Long = 0L,
     val updatedAt: Long = 0L,
-    val isDeleted: Boolean = false
+    val isDeleted: Boolean = false,
+    @Transient
+    val omittedPrivateField: Boolean = false
 ) {
-    fun toEntity(): AreaEntity = AreaEntity(
+    fun toEntity(existingLocal: AreaEntity? = null): AreaEntity = AreaEntity(
         id = id,
         title = title,
         sortOrder = sortOrder.finiteOrZero(),
         tagIdsJson = firestoreJson.encodeToString(tagIds),
+        isPrivate = when {
+            isDeleted -> false
+            omittedPrivateField -> existingLocal?.isPrivate ?: false
+            else -> isPrivate
+        },
         createdAt = createdAt,
         updatedAt = updatedAt,
         isDeleted = isDeleted,
@@ -235,6 +292,7 @@ data class AreaFirestoreDto(
         "title" to title,
         "sortOrder" to sortOrder.finiteOrZero(),
         "tagIds" to tagIds,
+        "isPrivate" to (if (isDeleted) false else isPrivate),
         "createdAt" to createdAt,
         "updatedAt" to updatedAt,
         "isDeleted" to isDeleted
@@ -246,6 +304,7 @@ data class AreaFirestoreDto(
             title = entity.title,
             sortOrder = entity.sortOrder.finiteOrZero(),
             tagIds = runCatching { firestoreJson.decodeFromString<List<String>>(entity.tagIdsJson) }.getOrDefault(emptyList()),
+            isPrivate = if (entity.isDeleted) false else entity.isPrivate,
             createdAt = entity.createdAt,
             updatedAt = entity.updatedAt,
             isDeleted = entity.isDeleted
@@ -255,14 +314,18 @@ data class AreaFirestoreDto(
             if (map == null) return null
             val id = (map["id"] as? String)?.trim() ?: return null
             if (id.isEmpty()) return null
+            val isDeleted = map["isDeleted"] as? Boolean ?: false
+            val omittedPriv = !map.containsKey("isPrivate")
             return AreaFirestoreDto(
                 id = id,
                 title = map["title"] as? String ?: "",
                 sortOrder = ((map["sortOrder"] as? Number)?.toDouble() ?: 0.0).finiteOrZero(),
                 tagIds = (map["tagIds"] as? List<*>)?.filterIsInstance<String>() ?: emptyList(),
+                isPrivate = if (isDeleted) false else (map["isPrivate"] as? Boolean ?: false),
                 createdAt = (map["createdAt"] as? Number)?.toLong() ?: 0L,
                 updatedAt = (map["updatedAt"] as? Number)?.toLong() ?: 0L,
-                isDeleted = map["isDeleted"] as? Boolean ?: false
+                isDeleted = isDeleted,
+                omittedPrivateField = omittedPriv
             )
         }
     }
@@ -284,15 +347,23 @@ data class ProjectFirestoreDto(
     val tagIds: List<String> = emptyList(),
     val workspaceId: String? = null,
     val viewMode: String? = null,
+    val isPrivate: Boolean = false,
     val createdAt: Long = 0L,
     val updatedAt: Long = 0L,
     val isDeleted: Boolean = false,
     val purgedFromTrash: Boolean = false,
     @Transient
-    val omittedV30ProjectFields: Boolean = false
+    val omittedV30ProjectFields: Boolean = false,
+    @Transient
+    val omittedPrivateField: Boolean = false
 ) {
-    fun toEntity(): ProjectEntity {
+    fun toEntity(existingLocal: ProjectEntity? = null): ProjectEntity {
         val isPurgedTombstone = isDeleted && (purgedFromTrash || (title.isEmpty() && notes.isEmpty()))
+        val resolvedPrivate = when {
+            isPurgedTombstone -> false
+            omittedPrivateField -> existingLocal?.isPrivate ?: false
+            else -> isPrivate
+        }
         return ProjectEntity(
             id = id,
             areaId = if (isPurgedTombstone) null else areaId?.takeIf { it.isNotBlank() },
@@ -308,6 +379,7 @@ data class ProjectFirestoreDto(
             tagIdsJson = firestoreJson.encodeToString(if (isPurgedTombstone) emptyList() else tagIds),
             workspaceId = if (isPurgedTombstone) null else workspaceId?.takeIf { it.isNotBlank() },
             viewMode = if (isPurgedTombstone) null else viewMode?.takeIf { it.isNotBlank() },
+            isPrivate = resolvedPrivate,
             createdAt = createdAt,
             updatedAt = updatedAt,
             isDeleted = isDeleted,
@@ -332,6 +404,7 @@ data class ProjectFirestoreDto(
             "tagIds" to tagIds,
             "workspaceId" to (if (isPurgedTombstone) null else workspaceId),
             "viewMode" to (if (isPurgedTombstone) null else viewMode),
+            "isPrivate" to (if (isPurgedTombstone) false else isPrivate),
             "createdAt" to createdAt,
             "updatedAt" to updatedAt,
             "isDeleted" to isDeleted,
@@ -357,6 +430,7 @@ data class ProjectFirestoreDto(
                 tagIds = runCatching { firestoreJson.decodeFromString<List<String>>(entity.tagIdsJson) }.getOrDefault(emptyList()),
                 workspaceId = if (isPurgedTombstone) null else entity.workspaceId,
                 viewMode = if (isPurgedTombstone) null else entity.viewMode,
+                isPrivate = if (isPurgedTombstone) false else entity.isPrivate,
                 createdAt = entity.createdAt,
                 updatedAt = entity.updatedAt,
                 isDeleted = entity.isDeleted,
@@ -373,6 +447,7 @@ data class ProjectFirestoreDto(
             val isDeleted = map["isDeleted"] as? Boolean ?: false
             val purged = (map["purgedFromTrash"] as? Boolean == true) || (isDeleted && title.isEmpty() && notes.isEmpty())
             val omittedV30 = !map.containsKey("workspaceId") && !map.containsKey("viewMode")
+            val omittedPriv = !map.containsKey("isPrivate")
             return ProjectFirestoreDto(
                 id = id,
                 areaId = (map["areaId"] as? String)?.takeIf { it.isNotBlank() },
@@ -388,11 +463,13 @@ data class ProjectFirestoreDto(
                 tagIds = (map["tagIds"] as? List<*>)?.filterIsInstance<String>() ?: emptyList(),
                 workspaceId = if (purged) null else (map["workspaceId"] as? String)?.takeIf { it.isNotBlank() },
                 viewMode = if (purged) null else (map["viewMode"] as? String)?.takeIf { it.isNotBlank() },
+                isPrivate = if (purged) false else (map["isPrivate"] as? Boolean ?: false),
                 createdAt = (map["createdAt"] as? Number)?.toLong() ?: 0L,
                 updatedAt = (map["updatedAt"] as? Number)?.toLong() ?: 0L,
                 isDeleted = isDeleted,
                 purgedFromTrash = purged,
-                omittedV30ProjectFields = omittedV30
+                omittedV30ProjectFields = omittedV30,
+                omittedPrivateField = omittedPriv
             )
         }
     }
@@ -502,6 +579,7 @@ data class TaskFirestoreDto(
     val isPinned: Boolean = false,
     val isMilestone: Boolean? = null,
     val isInProgress: Boolean = false,
+    val isPrivate: Boolean = false,
     val effortLevel: String? = null,
     val blockedByTaskIds: List<String> = emptyList(),
     val workspaceId: String? = null,
@@ -520,7 +598,9 @@ data class TaskFirestoreDto(
     @Transient
     val omittedActualMinutesField: Boolean = false,
     @Transient
-    val omittedInProgressField: Boolean = false
+    val omittedInProgressField: Boolean = false,
+    @Transient
+    val omittedPrivateField: Boolean = false
 ) {
     fun toEntity(existingLocal: TaskEntity? = null): TaskEntity {
         val isPurgedTombstone = isDeleted && (purgedFromTrash || (title.isEmpty() && notes.isEmpty()))
@@ -539,6 +619,11 @@ data class TaskFirestoreDto(
             isPurgedTombstone || resolvedStatus != TaskStatus.OPEN -> false
             omittedInProgressField -> existingLocal?.isInProgress ?: false
             else -> isInProgress
+        }
+        val resolvedIsPrivate = when {
+            isPurgedTombstone -> false
+            omittedPrivateField -> existingLocal?.isPrivate ?: false
+            else -> isPrivate
         }
         return TaskEntity(
             id = id,
@@ -563,6 +648,7 @@ data class TaskFirestoreDto(
             isPinned = if (isPurgedTombstone) false else isPinned,
             isMilestone = if (isPurgedTombstone) false else (isMilestone ?: existingLocal?.isMilestone ?: false),
             isInProgress = resolvedIsInProgress,
+            isPrivate = resolvedIsPrivate,
             effortLevel = if (isPurgedTombstone) null else EffortLevel.normalize(effortLevel),
             blockedByJson = firestoreJson.encodeToString(cleanBlockers),
             workspaceId = if (isPurgedTombstone) null else workspaceId?.takeIf { it.isNotBlank() },
@@ -603,6 +689,7 @@ data class TaskFirestoreDto(
             "isPinned" to (if (isPurgedTombstone) false else isPinned),
             "isMilestone" to (if (isPurgedTombstone) false else (isMilestone ?: false)),
             "isInProgress" to (if (isPurgedTombstone) false else isInProgress),
+            "isPrivate" to (if (isPurgedTombstone) false else isPrivate),
             "effortLevel" to (if (isPurgedTombstone) null else EffortLevel.normalize(effortLevel)),
             "blockedByTaskIds" to cleanBlockers,
             "workspaceId" to (if (isPurgedTombstone) null else workspaceId),
@@ -648,6 +735,7 @@ data class TaskFirestoreDto(
                 isPinned = if (isPurgedTombstone) false else entity.isPinned,
                 isMilestone = if (isPurgedTombstone) false else entity.isMilestone,
                 isInProgress = if (isPurgedTombstone || entity.status != TaskStatus.OPEN) false else entity.isInProgress,
+                isPrivate = if (isPurgedTombstone) false else entity.isPrivate,
                 effortLevel = if (isPurgedTombstone) null else EffortLevel.normalize(entity.effortLevel),
                 blockedByTaskIds = decodedBlockers,
                 workspaceId = if (isPurgedTombstone) null else entity.workspaceId,
@@ -677,9 +765,11 @@ data class TaskFirestoreDto(
                 !map.containsKey("assigneeId")
             val omittedActualMinutes = !map.containsKey("actualMinutes")
             val omittedInProgress = !map.containsKey("isInProgress")
+            val omittedPrivate = !map.containsKey("isPrivate")
             val rawIsPinned = map["isPinned"] as? Boolean ?: false
             val rawIsMilestone = map["isMilestone"] as? Boolean
             val rawIsInProgress = map["isInProgress"] as? Boolean ?: false
+            val rawIsPrivate = map["isPrivate"] as? Boolean ?: false
             val rawBlockers = (map["blockedByTaskIds"] as? List<*>)?.filterIsInstance<String>()
                 ?: (map["blockedByJson"] as? String)?.let { raw ->
                     runCatching { firestoreJson.decodeFromString<List<String>>(raw) }.getOrNull()
@@ -706,6 +796,7 @@ data class TaskFirestoreDto(
                 isPinned = if (purged) false else rawIsPinned,
                 isMilestone = if (purged) false else rawIsMilestone,
                 isInProgress = if (purged) false else rawIsInProgress,
+                isPrivate = if (purged) false else rawIsPrivate,
                 effortLevel = if (purged) null else EffortLevel.normalize(map["effortLevel"] as? String),
                 blockedByTaskIds = if (purged) emptyList() else rawBlockers.map { it.trim() }.filter { it.isNotEmpty() && it != id }.distinct(),
                 workspaceId = if (purged) null else (map["workspaceId"] as? String)?.takeIf { it.isNotBlank() },
@@ -719,7 +810,8 @@ data class TaskFirestoreDto(
                 omittedPinField = omittedPin,
                 omittedV30TaskFields = omittedV30,
                 omittedActualMinutesField = omittedActualMinutes,
-                omittedInProgressField = omittedInProgress
+                omittedInProgressField = omittedInProgress,
+                omittedPrivateField = omittedPrivate
             )
         }
     }

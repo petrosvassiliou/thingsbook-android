@@ -668,4 +668,13 @@
     <string name="v33_filter_in_progress_only">Solo in corso</string>
     <string name="v33_project_in_progress_count">%1$d in corso</string>
     <string name="v33_cmd_toggle_in_progress">Attiva/disattiva «In corso» sull’attività selezionata</string>
+    <string name="v37_weekend_capacity_label">Fine settimana</string>
+    <string name="v37_weekend_off_mon_fri">Libero (lun–ven)</string>
+    <string name="v37_weekend_same_as_workday">Come giorno lavorativo</string>
+    <string name="v37_weekend_rest_badge">Fine settimana libero</string>
+    <string name="v37_private_badge">Privato</string>
+    <string name="v37_mark_private">Segna come privato</string>
+    <string name="v37_clear_private">Rimuovi «Privato»</string>
+    <string name="v37_private_exclude_desc">Gli elementi privati vengono sincronizzati ed esclusi dalla capacità giornaliera e dal carico su 7 giorni.</string>
+    <string name="v37_private_areas_label">Aree private (escluse dalla capacità)</string>
 </resources>

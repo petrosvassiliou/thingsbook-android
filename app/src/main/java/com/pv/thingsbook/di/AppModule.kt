@@ -173,6 +173,20 @@ object AppModule {
         }
     }
 
+    internal val MIGRATION_9_10 = object : Migration(9, 10) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            if (!db.hasColumn("areas", "isPrivate")) {
+                db.execSQL("ALTER TABLE `areas` ADD COLUMN `isPrivate` INTEGER NOT NULL DEFAULT 0")
+            }
+            if (!db.hasColumn("projects", "isPrivate")) {
+                db.execSQL("ALTER TABLE `projects` ADD COLUMN `isPrivate` INTEGER NOT NULL DEFAULT 0")
+            }
+            if (!db.hasColumn("tasks", "isPrivate")) {
+                db.execSQL("ALTER TABLE `tasks` ADD COLUMN `isPrivate` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+    }
+
     private fun ensureDefaultFirebaseApp(context: Context): FirebaseApp {
         runCatching {
             if (FirebaseApp.getApps(context).isNotEmpty()) {
@@ -207,7 +221,7 @@ object AppModule {
             ThingsDatabase::class.java,
             ThingsDatabase.DATABASE_NAME
         )
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
             .addCallback(DatabaseSeeder(databaseProvider))
             .fallbackToDestructiveMigration()
             .fallbackToDestructiveMigrationOnDowngrade()

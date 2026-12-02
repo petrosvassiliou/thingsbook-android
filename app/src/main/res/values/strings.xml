@@ -668,4 +668,13 @@
     <string name="v33_filter_in_progress_only">In Progress Only</string>
     <string name="v33_project_in_progress_count">%1$d in progress</string>
     <string name="v33_cmd_toggle_in_progress">Toggle In Progress on Selected Task</string>
+    <string name="v37_weekend_capacity_label">Weekends</string>
+    <string name="v37_weekend_off_mon_fri">Off (Mon–Fri)</string>
+    <string name="v37_weekend_same_as_workday">Same as Workday</string>
+    <string name="v37_weekend_rest_badge">Weekend off</string>
+    <string name="v37_private_badge">Private</string>
+    <string name="v37_mark_private">Mark as Private</string>
+    <string name="v37_clear_private">Remove Private</string>
+    <string name="v37_private_exclude_desc">Private items sync across devices and are excluded from workday capacity &amp; 7-day workload.</string>
+    <string name="v37_private_areas_label">Private Areas (excluded from capacity)</string>
 </resources>

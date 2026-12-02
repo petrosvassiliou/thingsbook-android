@@ -495,6 +495,7 @@ public struct QuickEntrySheetView: View {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) {
                     menuBarOpenAppButton
+                    menuBarDesktopWidgetButton
                     menuBarQuitButton
                     Spacer(minLength: 8)
                     saveTaskButton
@@ -503,6 +504,7 @@ public struct QuickEntrySheetView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 8) {
                         menuBarOpenAppButton
+                        menuBarDesktopWidgetButton
                         menuBarQuitButton
                         Spacer(minLength: 0)
                     }
@@ -519,6 +521,17 @@ public struct QuickEntrySheetView: View {
         Button(store.tr("macos_menubar_open_app")) {
             openWindow(id: "main")
             NSApplication.shared.activate(ignoringOtherApps: true)
+        }
+        .font(.system(size: 12))
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
+    private var menuBarDesktopWidgetButton: some View {
+        Button {
+            MacDesktopWidgetController.shared.bind(to: store)
+            MacDesktopWidgetController.shared.toggleWidget()
+        } label: {
+            Label(store.tr("macos_desktop_widget_toggle"), systemImage: "rectangle.on.rectangle")
         }
         .font(.system(size: 12))
         .fixedSize(horizontal: true, vertical: false)

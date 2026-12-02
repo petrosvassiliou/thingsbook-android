@@ -147,7 +147,9 @@ public struct ThingsbookMacApp: App {
                 .frame(minWidth: 846, minHeight: 560)
                 .onAppear {
                     appDelegate.store = store
+                    ThingsbookAppIntentsBridge.shared.store = store
                     MacQuickEntryHUDController.shared.bind(to: store)
+                    MacDesktopWidgetController.shared.bind(to: store)
                     store.syncDockBadgeAndSpotlightIndex()
                 }
                 .onContinueUserActivity(CSSearchableItemActionType) { userActivity in

@@ -301,6 +301,40 @@ public struct SettingsWindowView: View {
                     .thingsCardSurface(cornerRadius: 11)
                 }
 
+                // Desktop Widget & Apple Shortcuts Card
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 12) {
+                        Image(systemName: "widget.small")
+                            .font(.system(size: 18))
+                            .foregroundStyle(ThingsMacPalette.accentBlue)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(store.tr("macos_desktop_widget_toggle"))
+                                .font(.system(size: 13, weight: .semibold))
+                            Text(store.tr("macos_shortcuts_siri_note"))
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Toggle("", isOn: Binding(
+                            get: { store.preferences.desktopWidgetVisible },
+                            set: { enabled in
+                                if enabled {
+                                    var next = store.preferences
+                                    next.desktopWidgetVisible = true
+                                    store.preferences = next
+                                    MacDesktopWidgetController.shared.showWidget(activateFocus: false)
+                                } else {
+                                    MacDesktopWidgetController.shared.hideWidget(persistPreference: true)
+                                }
+                            }
+                        ))
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                    }
+                }
+                .padding(14)
+                .thingsCardSurface(cornerRadius: 11)
+
                 // Keyboard Shortcuts Cheat Sheet
                 VStack(alignment: .leading, spacing: 10) {
                     Label(store.tr("macos_shortcuts_section"), systemImage: "keyboard")
@@ -312,6 +346,7 @@ public struct SettingsWindowView: View {
                         shortcutRow(title: store.tr("macos_global_quick_entry"), keys: "⌃⌥Space")
                         shortcutRow(title: store.tr("macos_menubar_quick_entry"), keys: "⇧⌘N")
                         shortcutRow(title: store.tr("macos_new_window"), keys: "⌃⌥⌘N")
+                        shortcutRow(title: store.tr("macos_desktop_widget_toggle"), keys: "⌃⌥⌘W")
                         shortcutRow(title: store.tr("entity_new_project"), keys: "⌥⌘N")
                         shortcutRow(title: store.tr("entity_new_area"), keys: "⌃⌘N")
                         shortcutRow(title: store.tr("action_complete"), keys: "⌘.")
@@ -353,14 +388,14 @@ public struct SettingsWindowView: View {
             startMinutes: store.preferences.workdayStartMinutes,
             endMinutes: store.preferences.workdayEndMinutes
         )
-        let dailyCapacityLabel = TaskItem.formatCompactDuration(bounds.endMinutes - bounds.startMinutes)
+        let dailyCapacityLabel = TaskItem.formatHoursMinutes(bounds.endMinutes - bounds.startMinutes)
         let baseStartOptions: [Int] = Array(stride(from: 300, through: 870, by: 30))
         let startOptions: [Int] = Array(Set(baseStartOptions + [bounds.startMinutes])).sorted()
         let baseEndOptions: [Int] = stride(from: 600, through: 1440, by: 30)
             .filter { $0 >= bounds.startMinutes + 60 && $0 <= 1440 }
         let endOptions: [Int] = Array(Set(baseEndOptions + [bounds.endMinutes])).sorted()
 
-        return VStack(alignment: .leading, spacing: 9) {
+        return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(store.tr("v31_settings_workday_hours"))
@@ -381,7 +416,7 @@ public struct SettingsWindowView: View {
                     )
             }
 
-            HStack(spacing: 12) {
+            HStack(spacing: 14) {
                 HStack(spacing: 6) {
                     Text(store.tr("v31_settings_workday_start"))
                         .font(.system(size: 12))
@@ -424,9 +459,85 @@ public struct SettingsWindowView: View {
                     .frame(width: 96)
                 }
 
+                HStack(spacing: 6) {
+                    Text(store.tr("v37_weekend_capacity_label"))
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                    Picker(
+                        "",
+                        selection: Binding(
+                            get: { store.preferences.weekendWorkMinutes },
+                            set: { nextWeekend in
+                                store.setWeekendWorkMinutes(nextWeekend)
+                            }
+                        )
+                    ) {
+                        ForEach(TodayCapacityCalculator.weekendWorkOptionsMinutes, id: \.self) { optMins in
+                            Text(weekendOptionLabel(optMins)).tag(optMins)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 148)
+                }
+
                 Spacer()
             }
+
+            if !store.areas.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(store.tr("v37_private_areas_label"))
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(.secondary)
+
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(store.areas) { area in
+                                Button {
+                                    store.setAreaPrivate(area.id, isPrivate: !area.isPrivate)
+                                } label: {
+                                    HStack(spacing: 5) {
+                                        Image(systemName: area.isPrivate ? "lock.fill" : "folder")
+                                            .font(.system(size: 10.5, weight: .semibold))
+                                        Text(area.title)
+                                            .font(.system(size: 12, weight: area.isPrivate ? .semibold : .medium))
+                                    }
+                                    .foregroundStyle(area.isPrivate ? ThingsMacPalette.accentBlue : .primary)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .fill(area.isPrivate ? ThingsMacPalette.accentBlue.opacity(0.14) : Color.primary.opacity(0.05))
+                                    )
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .strokeBorder(
+                                                area.isPrivate ? ThingsMacPalette.accentBlue.opacity(0.45) : Color.primary.opacity(0.10),
+                                                lineWidth: 0.8
+                                            )
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+
+                    Text(store.tr("v37_private_exclude_desc"))
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.top, 2)
+            }
         }
+    }
+
+    private func weekendOptionLabel(_ optMins: Int) -> String {
+        if optMins == TodayCapacityCalculator.weekendWorkOff {
+            return store.tr("v37_weekend_off_mon_fri")
+        }
+        if optMins < 0 {
+            return store.tr("v37_weekend_same_as_workday")
+        }
+        return TaskItem.formatHoursMinutes(optMins)
     }
 
     private func formatWorkdayClock(_ minutes: Int) -> String {

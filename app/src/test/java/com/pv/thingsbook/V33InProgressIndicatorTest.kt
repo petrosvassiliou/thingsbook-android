@@ -596,8 +596,8 @@ class V33InProgressIndicatorTest {
         val appRoot = sequenceOf(File("."), File("app")).first { File(it, "src/main").isDirectory }
         val appSrcMain = File(appRoot, "src/main")
         val buildGradleKt = File(appRoot, "build.gradle.kts").readText()
-        assertTrue(buildGradleKt.contains("versionCode = 136"))
-        assertTrue(buildGradleKt.contains("versionName = \"3.6.0\""))
+        assertTrue(buildGradleKt.contains("versionCode = 137"))
+        assertTrue(buildGradleKt.contains("versionName = \"3.7.0\""))
 
         val dbKt = File(appSrcMain, "java/com/pv/thingsbook/data/local/ThingsDatabase.kt").readText()
         val appModuleKt = File(appSrcMain, "java/com/pv/thingsbook/di/AppModule.kt").readText()
@@ -609,7 +609,7 @@ class V33InProgressIndicatorTest {
         val smartViewKt = File(appSrcMain, "java/com/pv/thingsbook/ui/screens/ThingsSmartViewScreen.kt").readText()
         val viewModelKt = File(appSrcMain, "java/com/pv/thingsbook/ui/viewmodel/ThingsbookViewModel.kt").readText()
 
-        assertTrue(dbKt.contains("version = 9"))
+        assertTrue(dbKt.contains("version = 10"))
         assertTrue(appModuleKt.contains("MIGRATION_8_9 = object : Migration(8, 9)"))
         assertTrue(appModuleKt.contains("MIGRATION_7_8, MIGRATION_8_9"))
         assertTrue(checkboxKt.contains("isInProgress: Boolean = false"))

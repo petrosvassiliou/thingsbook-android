@@ -3,6 +3,7 @@ import Combine
 import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
+import WidgetKit
 import ThingsbookCore
 
 public struct SecondaryWorkspaceWindowSeed: Hashable, Codable, Sendable {
@@ -336,6 +337,13 @@ public final class ThingsbookStore: ObservableObject {
         didSet {
             if oldValue != isLocked {
                 syncDockBadgeAndSpotlightIndex()
+                if primaryStore == nil {
+                    if isLocked {
+                        MacDesktopWidgetController.shared.hideWidget(persistPreference: false)
+                    } else if preferences.desktopWidgetVisible {
+                        MacDesktopWidgetController.shared.showWidget(activateFocus: false)
+                    }
+                }
             }
         }
     }
@@ -663,6 +671,7 @@ public final class ThingsbookStore: ObservableObject {
             isPrivacyLocked: isLocked || preferences.biometricLockEnabled,
             untitledTodoLabel: tr("macos_untitled_todo")
         )
+        WidgetCenter.shared.reloadAllTimelines()
     }
 
     public func navigateToSpotlightTarget(_ target: MacSpotlightIdentifierTarget) {
@@ -767,9 +776,16 @@ public final class ThingsbookStore: ObservableObject {
         return trf("v30_blocked_by_count_badge", blockers.count)
     }
 
+    public func filterWorkCapacityTasks(_ tasks: [TaskItem]) -> [TaskItem] {
+        let projsById = Dictionary(projects.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let areasById = Dictionary(areas.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return TaskItem.filterWorkCapacityTasks(tasks, projectsById: projsById, areasById: areasById)
+    }
+
     public func todayCapacitySummary() -> (plannedMinutes: Int, freeMinutes: Int, pillText: String)? {
         var seen = Set<String>()
-        let todayTasks = (todayDaytimeTasks + thisEveningTasks).filter { seen.insert($0.id).inserted }
+        let rawTodayTasks = (todayDaytimeTasks + thisEveningTasks).filter { seen.insert($0.id).inserted }
+        let todayTasks = filterWorkCapacityTasks(rawTodayTasks)
         let cal = Calendar.current
         let sod = cal.startOfDay(for: Date())
         let nextSod = cal.date(byAdding: .day, value: 1, to: sod) ?? sod.addingTimeInterval(86_400)
@@ -782,7 +798,8 @@ public final class ThingsbookStore: ObservableObject {
             dayStartMillis: dayStartMs,
             dayEndMillis: dayEndMs,
             workdayStartMinutes: preferences.workdayStartMinutes,
-            workdayEndMinutes: preferences.workdayEndMinutes
+            workdayEndMinutes: preferences.workdayEndMinutes,
+            weekendWorkMinutes: preferences.weekendWorkMinutes
         )
         guard cap.plannedMinutes > 0 else { return nil }
         let plannedStr = TodayCapacityCalculator.formatMinutes(cap.plannedMinutes)
@@ -810,19 +827,54 @@ public final class ThingsbookStore: ObservableObject {
         preferences = nextPrefs
     }
 
+    public func setWeekendWorkMinutes(_ rawMinutes: Int) {
+        let normalized = TodayCapacityCalculator.normalizeWeekendWorkMinutes(rawMinutes)
+        guard preferences.weekendWorkMinutes != normalized else { return }
+        var nextPrefs = preferences
+        nextPrefs.weekendWorkMinutes = normalized
+        preferences = nextPrefs
+    }
+
+    public func setAreaPrivate(_ areaId: String, isPrivate: Bool) {
+        guard var area = areas.first(where: { $0.id == areaId }), area.isPrivate != isPrivate else { return }
+        area.isPrivate = isPrivate
+        try? database.updateArea(area)
+    }
+
+    public func setProjectPrivate(_ projectId: String, isPrivate: Bool) {
+        guard var proj = projects.first(where: { $0.id == projectId }), proj.isPrivate != isPrivate else { return }
+        proj.isPrivate = isPrivate
+        try? database.updateProject(proj)
+    }
+
+    public func setTasksPrivate(_ taskIds: [String], isPrivate: Bool) {
+        let targetIds = Set(taskIds)
+        guard !targetIds.isEmpty else { return }
+        let pool = allOpenTasks + logbookTasks
+        var seen = Set<String>()
+        for var task in pool where targetIds.contains(task.id) && seen.insert(task.id).inserted {
+            guard task.isPrivate != isPrivate else { continue }
+            task.isPrivate = isPrivate
+            updateTask(task)
+        }
+    }
+
     public func sevenDayWorkloadForecast(daysCount: Int = 7) -> [DayWorkloadSummary] {
         var seen = Set<String>()
-        let todayTasks = (todayDaytimeTasks + thisEveningTasks).filter { seen.insert($0.id).inserted }
+        let rawTodayTasks = (todayDaytimeTasks + thisEveningTasks).filter { seen.insert($0.id).inserted }
+        let todayTasks = filterWorkCapacityTasks(rawTodayTasks)
+        let filteredOpenTasks = filterWorkCapacityTasks(allOpenTasks)
         let activeEvents = preferences.calendarEventsEnabled ? calendarEvents : []
         let todayMs = DateEpochConverter.startOfDayMillis(for: Date())
         return TodayCapacityCalculator.computeSevenDayForecast(
             todayTasks: todayTasks,
-            allOpenTasks: allOpenTasks,
+            allOpenTasks: filteredOpenTasks,
             calendarEvents: activeEvents,
             todayMillis: todayMs,
             daysCount: daysCount,
             workdayStartMinutes: preferences.workdayStartMinutes,
-            workdayEndMinutes: preferences.workdayEndMinutes
+            workdayEndMinutes: preferences.workdayEndMinutes,
+            weekendWorkMinutes: preferences.weekendWorkMinutes
         )
     }
 
@@ -3614,6 +3666,9 @@ public final class ThingsbookStore: ObservableObject {
                 prefs.workdayStartMinutes = normalized.startMinutes
                 prefs.workdayEndMinutes = normalized.endMinutes
             }
+            if let weekendMins = payload.preferences.weekendWorkMinutes {
+                prefs.weekendWorkMinutes = TodayCapacityCalculator.normalizeWeekendWorkMinutes(weekendMins)
+            }
             if case .perspective(let activePid) = selectedDestination,
                !prefs.savedPerspectives.contains(where: { $0.id == activePid }) {
                 selectedDestination = .smartView(.today)
@@ -4443,9 +4498,10 @@ public final class ThingsbookStore: ObservableObject {
         let nowMins = (nowComps.hour ?? 9) * 60 + (nowComps.minute ?? 0)
 
         var seen = Set<String>()
-        let allTodayOpen = (todayDaytimeTasks + thisEveningTasks).filter {
+        let rawTodayOpen = (todayDaytimeTasks + thisEveningTasks).filter {
             !$0.isDeleted && $0.status == .open && seen.insert($0.id).inserted
         }
+        let allTodayOpen = filterWorkCapacityTasks(rawTodayOpen)
 
         let candidates: [DayTimeblockCandidate] = allTodayOpen
             .filter { includeAlreadyScheduled || $0.scheduledStartMinutes == nil }

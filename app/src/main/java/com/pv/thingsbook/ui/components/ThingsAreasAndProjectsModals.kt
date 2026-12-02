@@ -36,6 +36,8 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -101,6 +103,7 @@ fun ThingsAreaManagerModal(
     onMoveArea: (String, Boolean) -> Unit,
     onDeleteArea: (String) -> Unit,
     onOpenArea: (String) -> Unit,
+    onSetAreaPrivate: (String, Boolean) -> Unit = { _, _ -> },
     onDismiss: () -> Unit
 ) {
     val colors = ThingsTheme.colors
@@ -295,6 +298,21 @@ fun ThingsAreaManagerModal(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(2.dp)
                                     ) {
+                                        // Private Toggle (exclude from work capacity)
+                                        IconButton(
+                                            onClick = {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onSetAreaPrivate(area.id, !area.isPrivate)
+                                            },
+                                            modifier = Modifier.size(28.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (area.isPrivate) Icons.Outlined.Lock else Icons.Outlined.LockOpen,
+                                                contentDescription = stringResource(R.string.v37_private_badge),
+                                                tint = if (area.isPrivate) colors.thingsBlue else colors.secondaryText,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                        }
                                         // Move Up
                                         IconButton(
                                             onClick = {
@@ -521,7 +539,7 @@ fun CreateOrEditProjectDialog(
     preselectedAreaId: String? = null,
     locale: Locale = Locale.getDefault(),
     onOpenTemplatesAndImport: ((preselectedAreaId: String?) -> Unit)? = null,
-    onSaveProject: (title: String, notes: String, areaId: String?, deadlineEpochMillis: Long?) -> Unit,
+    onSaveProject: (title: String, notes: String, areaId: String?, deadlineEpochMillis: Long?, isPrivate: Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
     val colors = ThingsTheme.colors
@@ -558,6 +576,9 @@ fun CreateOrEditProjectDialog(
     var deadlineEpochMillis by remember(existingProject) {
         mutableStateOf(existingProject?.deadline)
     }
+    var isPrivateProject by remember(existingProject) {
+        mutableStateOf(existingProject?.isPrivate ?: false)
+    }
     var showDeadlineCalendar by remember { mutableStateOf(false) }
     val titleFocusRequester = remember { FocusRequester() }
 
@@ -568,7 +589,8 @@ fun CreateOrEditProjectDialog(
                 titleField.text.trim(),
                 notesField.text.trim(),
                 selectedAreaId,
-                deadlineEpochMillis
+                deadlineEpochMillis,
+                isPrivateProject
             )
             onDismiss()
         }
@@ -852,6 +874,37 @@ fun CreateOrEditProjectDialog(
                     }
                 }
 
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(if (isPrivateProject) colors.thingsBlueSoft else colors.tagPillBg)
+                        .clickable {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            isPrivateProject = !isPrivateProject
+                        }
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isPrivateProject) Icons.Outlined.Lock else Icons.Outlined.LockOpen,
+                        contentDescription = null,
+                        tint = if (isPrivateProject) colors.thingsBlue else colors.secondaryText,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Text(
+                        text = stringResource(if (isPrivateProject) R.string.v37_private_badge else R.string.v37_mark_private),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = if (isPrivateProject) FontWeight.Bold else FontWeight.Normal,
+                            fontSize = 11.5.sp
+                        ),
+                        color = if (isPrivateProject) colors.thingsBlue else colors.primaryText
+                    )
+                }
+
                 Spacer(modifier = Modifier.height(14.dp))
 
                 // Save / Cancel Row
@@ -880,18 +933,7 @@ fun CreateOrEditProjectDialog(
                             .height(36.dp)
                             .clip(RoundedCornerShape(9.dp))
                             .background(colors.thingsBlue)
-                            .clickable {
-                                if (titleField.text.isNotBlank()) {
-                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    onSaveProject(
-                                        titleField.text.trim(),
-                                        notesField.text.trim(),
-                                        selectedAreaId,
-                                        deadlineEpochMillis
-                                    )
-                                    onDismiss()
-                                }
-                            },
+                            .clickable { submitProject() },
                         contentAlignment = Alignment.Center
                     ) {
                         Text(

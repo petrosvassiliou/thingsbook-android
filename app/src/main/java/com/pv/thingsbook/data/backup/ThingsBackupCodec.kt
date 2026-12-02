@@ -68,6 +68,7 @@ data class BackupAreaDto(
     val title: String,
     val sortOrder: Double = 0.0,
     val tagIdsJson: String = "[]",
+    val isPrivate: Boolean = false,
     val createdAt: Long = 0L,
     val updatedAt: Long = 0L
 )
@@ -88,6 +89,7 @@ data class BackupProjectDto(
     val tagIdsJson: String = "[]",
     val workspaceId: String? = null,
     val viewMode: String? = null,
+    val isPrivate: Boolean = false,
     val createdAt: Long = 0L,
     val updatedAt: Long = 0L
 )
@@ -127,6 +129,7 @@ data class BackupTaskDto(
     val isPinned: Boolean = false,
     val isMilestone: Boolean = false,
     val isInProgress: Boolean = false,
+    val isPrivate: Boolean = false,
     val effortLevel: String? = null,
     val blockedByJson: String = "[]",
     val workspaceId: String? = null,
@@ -213,7 +216,8 @@ data class BackupPreferencesDto(
     val viewSortMode: String? = null,
     val savedPerspectivesJson: String? = null,
     val workdayStartMinutes: Int? = null,
-    val workdayEndMinutes: Int? = null
+    val workdayEndMinutes: Int? = null,
+    val weekendWorkMinutes: Int? = null
 )
 
 data class BackupSummary(

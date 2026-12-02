@@ -2013,6 +2013,7 @@ class ThingsbookViewModel @Inject constructor(
         notes: String,
         areaId: String?,
         deadlineEpochMillis: Long?,
+        isPrivate: Boolean? = null,
         navigateToProject: Boolean = true
     ) {
         val trimmedTitle = title.trim()
@@ -2024,19 +2025,39 @@ class ThingsbookViewModel @Inject constructor(
                     title = trimmedTitle,
                     notes = notes,
                     areaId = areaId,
-                    deadline = deadlineEpochMillis
+                    deadline = deadlineEpochMillis,
+                    isPrivate = isPrivate
                 )
             } else {
                 repository.createOrUpdateProject(
                     title = trimmedTitle,
                     notes = notes,
                     areaId = areaId,
-                    deadline = deadlineEpochMillis
+                    deadline = deadlineEpochMillis,
+                    isPrivate = isPrivate
                 )
             }
             if (navigateToProject) {
                 _navigationTarget.value = ActiveNavigationTarget.ProjectDetail(savedId)
             }
+        }
+    }
+
+    fun setAreaPrivate(areaId: String, isPrivate: Boolean) {
+        safeVmScope.launch {
+            repository.setAreaPrivate(areaId, isPrivate)
+        }
+    }
+
+    fun setProjectPrivate(projectId: String, isPrivate: Boolean) {
+        safeVmScope.launch {
+            repository.setProjectPrivate(projectId, isPrivate)
+        }
+    }
+
+    fun setTaskPrivate(taskId: String, isPrivate: Boolean) {
+        safeVmScope.launch {
+            repository.setTaskPrivate(taskId, isPrivate)
         }
     }
 
@@ -2352,9 +2373,15 @@ class ThingsbookViewModel @Inject constructor(
                 val nowTime = java.time.LocalTime.now(zone)
                 val nowMins = nowTime.hour * 60 + nowTime.minute
 
-                val allTodayOpen = (todayDaytimeTasks.value + thisEveningTasks.value)
-                    .distinctBy { it.id }
-                    .filter { !it.isDeleted && it.status == TaskStatus.OPEN }
+                val areasById = areas.value.associateBy { it.id }
+                val projectsById = activeProjects.value.associateBy { it.id }
+                val allTodayOpen = com.pv.thingsbook.domain.model.filterWorkCapacityTasks(
+                    tasks = (todayDaytimeTasks.value + thisEveningTasks.value)
+                        .distinctBy { it.id }
+                        .filter { !it.isDeleted && it.status == TaskStatus.OPEN },
+                    projectsById = projectsById,
+                    areasById = areasById
+                )
 
                 val candidates = allTodayOpen
                     .filter { includeAlreadyScheduled || it.scheduledStartMinutes == null }
@@ -3300,7 +3327,8 @@ class ThingsbookViewModel @Inject constructor(
             viewSortMode = _viewSortMode.value,
             savedPerspectivesJson = vmJson.encodeToString(_savedPerspectives.value),
             workdayStartMinutes = _workdayStartMinutes.value,
-            workdayEndMinutes = _workdayEndMinutes.value
+            workdayEndMinutes = _workdayEndMinutes.value,
+            weekendWorkMinutes = _weekendWorkMinutes.value
         )
     }
 
@@ -3528,6 +3556,7 @@ class ThingsbookViewModel @Inject constructor(
                             endMinutes = restoredPrefs.workdayEndMinutes ?: _workdayEndMinutes.value
                         )
                     }
+                    restoredPrefs.weekendWorkMinutes?.let { setWeekendWorkMinutes(it) }
                     if (
                         restoredPrefs.dailyDigestEnabled != null &&
                         restoredPrefs.dailyDigestHour != null &&
@@ -4878,6 +4907,26 @@ class ThingsbookViewModel @Inject constructor(
         }
     }
 
+    private val _weekendWorkMinutes = MutableStateFlow(
+        com.pv.thingsbook.domain.model.normalizeWeekendWorkMinutes(
+            coreSettingsPrefs.getInt(
+                PREF_WEEKEND_WORK_MINUTES,
+                com.pv.thingsbook.domain.model.DEFAULT_WEEKEND_WORK_MINUTES
+            )
+        )
+    )
+    val weekendWorkMinutes: StateFlow<Int> = _weekendWorkMinutes.asStateFlow()
+
+    fun setWeekendWorkMinutes(rawMinutes: Int) {
+        val normalized = com.pv.thingsbook.domain.model.normalizeWeekendWorkMinutes(rawMinutes)
+        _weekendWorkMinutes.value = normalized
+        runCatching {
+            coreSettingsPrefs.edit()
+                .putInt(PREF_WEEKEND_WORK_MINUTES, normalized)
+                .apply()
+        }
+    }
+
     // Biometric / PIN App Lock
     private val _biometricAppLockEnabled = MutableStateFlow(
         coreSettingsPrefs.getBoolean(PREF_BIOMETRIC_APP_LOCK_ENABLED, false)
@@ -5423,6 +5472,7 @@ class ThingsbookViewModel @Inject constructor(
         private const val PREF_SAVED_PERSPECTIVES_JSON = "saved_perspectives_json"
         private const val PREF_WORKDAY_START_MINUTES = "workday_start_minutes"
         private const val PREF_WORKDAY_END_MINUTES = "workday_end_minutes"
+        private const val PREF_WEEKEND_WORK_MINUTES = "weekend_work_minutes"
         private const val PREF_AREA_VIEW_MODES_JSON = "area_view_modes_json"
         private const val UPCOMING_CALENDAR_HORIZON_DAYS = 30L
     }

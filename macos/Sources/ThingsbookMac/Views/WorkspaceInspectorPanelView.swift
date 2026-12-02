@@ -788,6 +788,20 @@ public struct WorkspaceInspectorPanelView: View {
                 .popover(isPresented: $isDependenciesPopoverOpen) {
                     DependenciesPopoverView(store: store, task: task)
                 }
+
+                // Private Flag Chip (synced across devices; excludes task from workday capacity)
+                ThingsActionChipButton(
+                    title: store.tr(task.isPrivate ? "v37_private_badge" : "v37_mark_private"),
+                    systemImage: task.isPrivate ? "lock.fill" : "lock",
+                    isActive: task.isPrivate,
+                    activeTint: ThingsMacPalette.accentBlue,
+                    quietWhenInactive: true,
+                    helpText: store.tr("v37_private_exclude_desc")
+                ) {
+                    draftSaveTask?.cancel()
+                    commitDraftEditsIfNeeded()
+                    store.setTasksPrivate([task.id], isPrivate: !task.isPrivate)
+                }
             }
 
             Divider()
@@ -1327,6 +1341,7 @@ public struct WorkspaceInspectorPanelView: View {
 
     private var todayCapacityAndProgressCard: some View {
         let openToday = deduplicatedOpenTodayTasks
+        let capacityTodayTasks = store.filterWorkCapacityTasks(openToday)
         let openCount = openToday.count
         let doneCount = completedTodayCount
         let totalTodayCount = openCount + doneCount
@@ -1341,19 +1356,24 @@ public struct WorkspaceInspectorPanelView: View {
             startMinutes: store.preferences.workdayStartMinutes,
             endMinutes: store.preferences.workdayEndMinutes
         )
-        let totalWorkdayMinutes = Double(max(60, normBounds.endMinutes - normBounds.startMinutes))
-        let cap = TodayCapacityCalculator.compute(
-            tasks: openToday,
+        let breakdown = TodayCapacityCalculator.computeBreakdown(
+            tasks: capacityTodayTasks,
             calendarEvents: store.todayTimelineCalendarEvents(),
             dayStartMillis: DateEpochConverter.startOfDayMillis(for: sod, calendar: cal),
             dayEndMillis: DateEpochConverter.startOfDayMillis(for: nextSod, calendar: cal),
             workdayStartMinutes: normBounds.startMinutes,
-            workdayEndMinutes: normBounds.endMinutes
+            workdayEndMinutes: normBounds.endMinutes,
+            weekendWorkMinutes: store.preferences.weekendWorkMinutes
         )
-        let plannedStr = TodayCapacityCalculator.formatMinutes(cap.plannedMinutes)
-        let freeStr = TodayCapacityCalculator.formatMinutes(cap.freeMinutes)
-        let capacityText = store.trf("v30_today_capacity_summary", plannedStr, freeStr)
-        let capacityLoadFraction = min(1.0, max(0.0, (totalWorkdayMinutes - Double(cap.freeMinutes)) / totalWorkdayMinutes))
+        let totalWorkdayMinutes = Double(max(0, breakdown.totalWorkdayMinutes))
+        let plannedStr = TodayCapacityCalculator.formatMinutes(breakdown.plannedMinutes)
+        let freeStr = TodayCapacityCalculator.formatMinutes(breakdown.freeMinutes)
+        let capacityText = breakdown.totalWorkdayMinutes <= 0 && breakdown.plannedMinutes == 0
+            ? store.tr("v37_weekend_rest_badge")
+            : store.trf("v30_today_capacity_summary", plannedStr, freeStr)
+        let capacityLoadFraction: Double = totalWorkdayMinutes > 0
+            ? min(1.0, max(0.0, (totalWorkdayMinutes - Double(breakdown.freeMinutes)) / totalWorkdayMinutes))
+            : (breakdown.plannedMinutes > 0 ? 1.0 : 0.0)
         let barFraction = totalTodayCount > 0 ? max(completionFraction, capacityLoadFraction * 0.35) : capacityLoadFraction
 
         return VStack(alignment: .leading, spacing: 10) {

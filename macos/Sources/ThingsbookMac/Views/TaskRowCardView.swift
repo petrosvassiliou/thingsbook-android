@@ -1179,6 +1179,14 @@ public struct TaskRowCardView: View {
                 }
             }
             Button {
+                store.setTasksPrivate([latestTask.id], isPrivate: !latestTask.isPrivate)
+            } label: {
+                Label(
+                    store.tr(latestTask.isPrivate ? "v37_clear_private" : "v37_mark_private"),
+                    systemImage: latestTask.isPrivate ? "lock.open" : "lock.fill"
+                )
+            }
+            Button {
                 _ = try? store.database.duplicateTask(task.id, copySuffix: store.tr("v25_copy_suffix"))
             } label: {
                 Label(store.tr("action_duplicate_todo"), systemImage: "plus.square.on.square")

@@ -44,6 +44,7 @@ data class Area(
     val title: String,
     val sortOrder: Double,
     val tagIds: List<String> = emptyList(),
+    val isPrivate: Boolean = false,
     val createdAt: Long,
     val updatedAt: Long,
     val isDeleted: Boolean = false
@@ -64,6 +65,7 @@ data class Project(
     val tagIds: List<String>,
     val workspaceId: String? = null,
     val viewMode: String? = null,
+    val isPrivate: Boolean = false,
     val totalTaskCount: Int = 0,
     val completedTaskCount: Int = 0,
     val inProgressTaskCount: Int = 0,
@@ -163,6 +165,7 @@ data class TaskItem(
     val isPinned: Boolean = false,
     val isMilestone: Boolean = false,
     val isInProgress: Boolean = false,
+    val isPrivate: Boolean = false,
     val effortLevel: String? = null,
     val blockedByTaskIds: List<String> = emptyList(),
     val workspaceId: String? = null,
@@ -203,6 +206,48 @@ fun formatDurationCompact(minutes: Int): String {
 
 fun formatDurationCompact(minutes: Int?): String? =
     minutes?.takeIf { it > 0 }?.let { formatDurationCompact(it) }
+
+/**
+ * Formats minutes strictly in hours and minutes (`10h`, `9h 45m`, `45m`, `0m`) without converting `> 8h` into days (`1d 2h`).
+ * Used for daily capacity settings, Today/Planned capacity pills, and 7-day workload bar labels.
+ */
+fun formatHoursMinutes(minutes: Int): String {
+    if (minutes <= 0) return "0m"
+    val hours = minutes / 60
+    val rem = minutes % 60
+    return when {
+        hours == 0 -> "${rem}m"
+        rem == 0 -> "${hours}h"
+        else -> "${hours}h ${rem}m"
+    }
+}
+
+fun isTaskEffectivelyPrivate(
+    task: TaskItem,
+    projectsById: Map<String, Project>,
+    areasById: Map<String, Area>
+): Boolean {
+    if (task.isPrivate) return true
+    val proj = task.projectId?.let { projectsById[it] }
+    if (proj != null) {
+        if (proj.isPrivate) return true
+        val projArea = proj.areaId?.let { areasById[it] }
+        if (projArea?.isPrivate == true) return true
+    }
+    val directArea = task.areaId?.let { areasById[it] }
+    return directArea?.isPrivate == true
+}
+
+fun filterWorkCapacityTasks(
+    tasks: List<TaskItem>,
+    projectsById: Map<String, Project>,
+    areasById: Map<String, Area>
+): List<TaskItem> {
+    if (tasks.isEmpty()) return tasks
+    val hasAnyPrivateContainer = projectsById.values.any { it.isPrivate } || areasById.values.any { it.isPrivate }
+    if (!hasAnyPrivateContainer && tasks.none { it.isPrivate }) return tasks
+    return tasks.filterNot { isTaskEffectivelyPrivate(it, projectsById, areasById) }
+}
 
 private val CUSTOM_DURATION_DAY_UNITS = setOf(
     "d", "day", "days", "t", "tag", "tage", "j", "jour", "jours", "g", "giorno", "giorni", "dia", "dias", "día", "días"
@@ -470,6 +515,31 @@ fun filterTasksForPerspective(
 
 const val DEFAULT_WORKDAY_START_MINUTES = 9 * 60
 const val DEFAULT_WORKDAY_END_MINUTES = 17 * 60
+const val WEEKEND_WORK_SAME_AS_WORKDAY = -1
+const val WEEKEND_WORK_OFF = 0
+const val DEFAULT_WEEKEND_WORK_MINUTES = WEEKEND_WORK_OFF
+val WEEKEND_WORK_OPTIONS_MINUTES: List<Int> = listOf(WEEKEND_WORK_OFF, 120, 240, 360, WEEKEND_WORK_SAME_AS_WORKDAY)
+
+fun normalizeWeekendWorkMinutes(rawMinutes: Int): Int = when {
+    rawMinutes < 0 -> WEEKEND_WORK_SAME_AS_WORKDAY
+    rawMinutes == 0 -> WEEKEND_WORK_OFF
+    else -> rawMinutes.coerceIn(30, 24 * 60)
+}
+
+fun isWeekendEpochDay(epochDay: Long): Boolean {
+    val dowZeroMonday = Math.floorMod(epochDay + 3L, 7L)
+    return dowZeroMonday >= 5L
+}
+
+fun effectiveDayWorkMinutes(
+    epochDay: Long,
+    weekdayTotalMinutes: Int,
+    weekendWorkMinutes: Int = WEEKEND_WORK_SAME_AS_WORKDAY
+): Int {
+    if (!isWeekendEpochDay(epochDay) || weekendWorkMinutes < 0) return weekdayTotalMinutes
+    if (weekendWorkMinutes == 0) return 0
+    return minOf(weekdayTotalMinutes, weekendWorkMinutes).coerceAtLeast(0)
+}
 
 data class DayWorkloadSummary(
     val epochDay: Long,
@@ -501,32 +571,81 @@ fun allocateTaskWorkloadMinutesByEpochDay(
     rawTaskMinutes: Int,
     startEpochDay: Long,
     deadlineEpochDay: Long?,
-    dailyUnitMinutes: Int
+    dailyUnitMinutes: Int,
+    weekendWorkMinutes: Int = WEEKEND_WORK_SAME_AS_WORKDAY
 ): List<Pair<Long, Int>> {
     val unit = dailyUnitMinutes.coerceAtLeast(60)
     if (rawTaskMinutes <= 0) return emptyList()
-    if (rawTaskMinutes <= unit) return listOf(startEpochDay to rawTaskMinutes)
-    val neededDays = (rawTaskMinutes + unit - 1) / unit
+    if (weekendWorkMinutes < 0) {
+        if (rawTaskMinutes <= unit) return listOf(startEpochDay to rawTaskMinutes)
+        val neededDays = (rawTaskMinutes + unit - 1) / unit
+        if (deadlineEpochDay != null && deadlineEpochDay <= startEpochDay) {
+            return listOf(startEpochDay to rawTaskMinutes)
+        }
+        if (deadlineEpochDay != null && (deadlineEpochDay - startEpochDay + 1L) < neededDays.toLong()) {
+            val availableDays = (deadlineEpochDay - startEpochDay + 1L).toInt().coerceAtLeast(1)
+            val base = rawTaskMinutes / availableDays
+            val rem = rawTaskMinutes % availableDays
+            return (0 until availableDays).mapNotNull { i ->
+                val m = base + if (i < rem) 1 else 0
+                if (m > 0) (startEpochDay + i) to m else null
+            }
+        }
+        val slices = ArrayList<Pair<Long, Int>>(neededDays)
+        var remaining = rawTaskMinutes
+        var dayOffset = 0L
+        while (remaining > 0) {
+            val slice = minOf(remaining, unit)
+            slices.add((startEpochDay + dayOffset) to slice)
+            remaining -= slice
+            dayOffset += 1L
+        }
+        return slices
+    }
+
+    fun daySliceCap(day: Long): Int =
+        if (!isWeekendEpochDay(day)) unit else if (weekendWorkMinutes == 0) 0 else minOf(unit, weekendWorkMinutes)
+
+    val startCap = daySliceCap(startEpochDay)
+    if (rawTaskMinutes <= unit && (startCap >= rawTaskMinutes || isWeekendEpochDay(startEpochDay))) {
+        return listOf(startEpochDay to rawTaskMinutes)
+    }
     if (deadlineEpochDay != null && deadlineEpochDay <= startEpochDay) {
         return listOf(startEpochDay to rawTaskMinutes)
     }
-    if (deadlineEpochDay != null && (deadlineEpochDay - startEpochDay + 1L) < neededDays.toLong()) {
-        val availableDays = (deadlineEpochDay - startEpochDay + 1L).toInt().coerceAtLeast(1)
-        val base = rawTaskMinutes / availableDays
-        val rem = rawTaskMinutes % availableDays
-        return (0 until availableDays).mapNotNull { i ->
-            val m = base + if (i < rem) 1 else 0
-            if (m > 0) (startEpochDay + i) to m else null
+    if (deadlineEpochDay != null) {
+        val spanCount = (deadlineEpochDay - startEpochDay + 1L).toInt().coerceIn(1, 366)
+        val allSpanDays = (0 until spanCount).map { startEpochDay + it }
+        val activeDays = allSpanDays.filter { daySliceCap(it) > 0 }.ifEmpty { allSpanDays }
+        val totalCapInWindow = activeDays.sumOf { daySliceCap(it).coerceAtLeast(unit) }
+        if (rawTaskMinutes > activeDays.sumOf { daySliceCap(it) } || totalCapInWindow < rawTaskMinutes) {
+            val count = activeDays.size.coerceAtLeast(1)
+            val base = rawTaskMinutes / count
+            val rem = rawTaskMinutes % count
+            return activeDays.mapIndexedNotNull { idx, day ->
+                val m = base + if (idx < rem) 1 else 0
+                if (m > 0) day to m else null
+            }
         }
     }
-    val slices = ArrayList<Pair<Long, Int>>(neededDays)
+
+    val slices = ArrayList<Pair<Long, Int>>()
     var remaining = rawTaskMinutes
     var dayOffset = 0L
-    while (remaining > 0) {
-        val slice = minOf(remaining, unit)
-        slices.add((startEpochDay + dayOffset) to slice)
-        remaining -= slice
+    var safetySteps = 0
+    while (remaining > 0 && safetySteps < 400) {
+        val day = startEpochDay + dayOffset
+        val cap = daySliceCap(day)
+        if (cap > 0) {
+            val slice = minOf(remaining, cap)
+            slices.add(day to slice)
+            remaining -= slice
+        }
         dayOffset += 1L
+        safetySteps += 1
+    }
+    if (remaining > 0) {
+        slices.add(startEpochDay to remaining)
     }
     return slices
 }
@@ -573,19 +692,23 @@ fun computeDayCapacityBreakdown(
     dayEndMillis: Long,
     workdayStartMinutes: Int = DEFAULT_WORKDAY_START_MINUTES,
     workdayEndMinutes: Int = DEFAULT_WORKDAY_END_MINUTES,
-    zoneId: java.time.ZoneId = java.time.ZoneId.systemDefault()
+    zoneId: java.time.ZoneId = java.time.ZoneId.systemDefault(),
+    weekendWorkMinutes: Int = WEEKEND_WORK_SAME_AS_WORKDAY
 ): Triple<Int, Int, Int> {
     val (normStartMins, normEndMins) = normalizeWorkdayBounds(workdayStartMinutes, workdayEndMinutes)
+    val dayEpoch = java.time.Instant.ofEpochMilli(dayStartMillis).atZone(zoneId).toLocalDate().toEpochDay()
+    val rawWeekdayMinutes = (normEndMins - normStartMins).coerceIn(60, 24 * 60)
+    val targetDayMinutes = effectiveDayWorkMinutes(dayEpoch, rawWeekdayMinutes, weekendWorkMinutes)
+    val effectiveEndMins = normStartMins + targetDayMinutes
     val workdayStartMs = dayStartMillis + normStartMins.toLong() * 60_000L
-    val rawWorkdayEndMs = dayStartMillis + normEndMins.toLong() * 60_000L
+    val rawWorkdayEndMs = dayStartMillis + effectiveEndMins.toLong() * 60_000L
     val workdayEndMs = if (dayEndMillis > workdayStartMs) {
         minOf(dayEndMillis, rawWorkdayEndMs)
     } else {
         rawWorkdayEndMs
     }
     val totalWorkdayMinutes = ((workdayEndMs - workdayStartMs) / 60_000L).toInt().coerceIn(0, 24 * 60)
-    val unit = if (totalWorkdayMinutes > 0) minOf(480, totalWorkdayMinutes).coerceAtLeast(60) else 480
-    val dayEpoch = java.time.Instant.ofEpochMilli(dayStartMillis).atZone(zoneId).toLocalDate().toEpochDay()
+    val unit = minOf(480, rawWeekdayMinutes).coerceAtLeast(60)
 
     val plannedTaskMinutes = tasks
         .asSequence()
@@ -595,7 +718,7 @@ fun computeDayCapacityBreakdown(
             val rawDur = explicitDur ?: if (task.scheduledStartMinutes != null) 30 else 0
             if (rawDur <= 0) {
                 0
-            } else if (rawDur > unit) {
+            } else if (rawDur > unit || (weekendWorkMinutes >= 0 && isWeekendEpochDay(dayEpoch) && rawDur > totalWorkdayMinutes)) {
                 val deadlineEpochDay = task.deadline?.let { dlMs ->
                     java.time.Instant.ofEpochMilli(dlMs).atZone(zoneId).toLocalDate().toEpochDay()
                 }
@@ -603,19 +726,24 @@ fun computeDayCapacityBreakdown(
                     rawTaskMinutes = rawDur,
                     startEpochDay = dayEpoch,
                     deadlineEpochDay = deadlineEpochDay,
-                    dailyUnitMinutes = unit
-                ).firstOrNull { it.first == dayEpoch }?.second ?: rawDur
+                    dailyUnitMinutes = unit,
+                    weekendWorkMinutes = weekendWorkMinutes
+                ).firstOrNull { it.first == dayEpoch }?.second ?: 0
             } else {
                 rawDur
             }
         }
         .coerceAtLeast(0)
 
-    val busyCalendarMinutes = computeClippedCalendarBusyMinutes(
-        calendarEvents = calendarEvents,
-        workdayStartMs = workdayStartMs,
-        workdayEndMs = workdayEndMs
-    )
+    val busyCalendarMinutes = if (totalWorkdayMinutes > 0) {
+        computeClippedCalendarBusyMinutes(
+            calendarEvents = calendarEvents,
+            workdayStartMs = workdayStartMs,
+            workdayEndMs = workdayEndMs
+        )
+    } else {
+        0
+    }
     val freeWorkdayMinutes = (totalWorkdayMinutes - busyCalendarMinutes - plannedTaskMinutes).coerceAtLeast(0)
     return Triple(plannedTaskMinutes, busyCalendarMinutes, freeWorkdayMinutes)
 }
@@ -626,7 +754,8 @@ fun computeTodayCapacitySummary(
     dayStartMillis: Long,
     dayEndMillis: Long,
     workdayStartMinutes: Int = DEFAULT_WORKDAY_START_MINUTES,
-    workdayEndMinutes: Int = DEFAULT_WORKDAY_END_MINUTES
+    workdayEndMinutes: Int = DEFAULT_WORKDAY_END_MINUTES,
+    weekendWorkMinutes: Int = WEEKEND_WORK_SAME_AS_WORKDAY
 ): Pair<Int, Int> {
     val (planned, _, free) = computeDayCapacityBreakdown(
         tasks = tasks,
@@ -634,7 +763,8 @@ fun computeTodayCapacitySummary(
         dayStartMillis = dayStartMillis,
         dayEndMillis = dayEndMillis,
         workdayStartMinutes = workdayStartMinutes,
-        workdayEndMinutes = workdayEndMinutes
+        workdayEndMinutes = workdayEndMinutes,
+        weekendWorkMinutes = weekendWorkMinutes
     )
     return planned to free
 }
@@ -648,13 +778,14 @@ fun computeMultiDayWorkloadForecast(
     daysCount: Int = 7,
     workdayStartMinutes: Int = DEFAULT_WORKDAY_START_MINUTES,
     workdayEndMinutes: Int = DEFAULT_WORKDAY_END_MINUTES,
-    zoneId: java.time.ZoneId = java.time.ZoneId.systemDefault()
+    zoneId: java.time.ZoneId = java.time.ZoneId.systemDefault(),
+    weekendWorkMinutes: Int = WEEKEND_WORK_SAME_AS_WORKDAY
 ): List<DayWorkloadSummary> {
     val safeDays = daysCount.coerceIn(1, 366)
     val windowEndEpochDay = todayEpochDay + safeDays.toLong()
     val (normStartMins, normEndMins) = normalizeWorkdayBounds(workdayStartMinutes, workdayEndMinutes)
-    val totalWorkdayMinutes = (normEndMins - normStartMins).coerceAtLeast(60)
-    val unit = if (totalWorkdayMinutes > 0) minOf(480, totalWorkdayMinutes).coerceAtLeast(60) else 480
+    val weekdayWorkMinutes = (normEndMins - normStartMins).coerceAtLeast(60)
+    val unit = minOf(480, weekdayWorkMinutes).coerceAtLeast(60)
 
     val seenTaskIds = HashSet<String>()
     val scheduledOpenTasks = ArrayList<Pair<TaskItem, Long>>()
@@ -695,7 +826,8 @@ fun computeMultiDayWorkloadForecast(
                 rawTaskMinutes = rawDur,
                 startEpochDay = startDay,
                 deadlineEpochDay = deadlineDay,
-                dailyUnitMinutes = unit
+                dailyUnitMinutes = unit,
+                weekendWorkMinutes = weekendWorkMinutes
             )
             for ((day, mins) in slices) {
                 if (day in todayEpochDay until windowEndEpochDay) {
@@ -708,10 +840,11 @@ fun computeMultiDayWorkloadForecast(
 
     return (0 until safeDays).map { offset ->
         val dayEpoch = todayEpochDay + offset.toLong()
+        val dayTotalWorkMins = effectiveDayWorkMinutes(dayEpoch, weekdayWorkMinutes, weekendWorkMinutes)
         val dayStartMs = java.time.LocalDate.ofEpochDay(dayEpoch).atStartOfDay(zoneId).toInstant().toEpochMilli()
         val dayEndMs = java.time.LocalDate.ofEpochDay(dayEpoch + 1L).atStartOfDay(zoneId).toInstant().toEpochMilli()
         val workdayStartMs = dayStartMillisForBounds(dayStartMs, normStartMins)
-        val rawWorkdayEndMs = dayStartMillisForBounds(dayStartMs, normEndMins)
+        val rawWorkdayEndMs = dayStartMillisForBounds(dayStartMs, normStartMins + dayTotalWorkMins)
         val workdayEndMs = if (dayEndMs > workdayStartMs) minOf(dayEndMs, rawWorkdayEndMs) else rawWorkdayEndMs
 
         val dayEvents = if (offset == 0) {
@@ -720,19 +853,23 @@ fun computeMultiDayWorkloadForecast(
             upcomingCalendarEventsByEpochDay[dayEpoch].orEmpty()
         }
         val planned = (minutesByDay[dayEpoch] ?: 0).coerceAtLeast(0)
-        val busy = computeClippedCalendarBusyMinutes(
-            calendarEvents = dayEvents,
-            workdayStartMs = workdayStartMs,
-            workdayEndMs = workdayEndMs
-        )
-        val free = (totalWorkdayMinutes - busy - planned).coerceAtLeast(0)
+        val busy = if (dayTotalWorkMins > 0) {
+            computeClippedCalendarBusyMinutes(
+                calendarEvents = dayEvents,
+                workdayStartMs = workdayStartMs,
+                workdayEndMs = workdayEndMs
+            )
+        } else {
+            0
+        }
+        val free = (dayTotalWorkMins - busy - planned).coerceAtLeast(0)
         DayWorkloadSummary(
             epochDay = dayEpoch,
             dayStartMillis = dayStartMs,
             plannedTaskMinutes = planned,
             busyCalendarMinutes = busy,
             freeWorkdayMinutes = free,
-            totalWorkdayMinutes = totalWorkdayMinutes,
+            totalWorkdayMinutes = dayTotalWorkMins,
             taskCount = taskCountByDay[dayEpoch] ?: 0
         )
     }

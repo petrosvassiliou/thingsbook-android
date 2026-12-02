@@ -5990,7 +5990,7 @@ fun SevenDayWorkloadStripCard(
                 val statusText = if (maxOverloadMins > 0) {
                     stringResource(
                         R.string.v31_workload_overloaded_short,
-                        com.pv.thingsbook.domain.model.formatDurationCompact(maxOverloadMins)
+                        com.pv.thingsbook.domain.model.formatHoursMinutes(maxOverloadMins)
                     )
                 } else {
                     stringResource(R.string.v31_workload_balanced)
@@ -6026,10 +6026,10 @@ fun SevenDayWorkloadStripCard(
                         day.totalUsedMinutes > 0 -> colors.thingsBlue
                         else -> colors.hairlineDivider
                     }
-                    val plannedLbl = if (day.plannedTaskMinutes > 0) {
-                        com.pv.thingsbook.domain.model.formatDurationCompact(day.plannedTaskMinutes)
-                    } else {
-                        "0m"
+                    val plannedLbl = when {
+                        day.plannedTaskMinutes > 0 -> com.pv.thingsbook.domain.model.formatHoursMinutes(day.plannedTaskMinutes)
+                        day.totalWorkdayMinutes <= 0 -> "–"
+                        else -> "0m"
                     }
                     val label = when (idx) {
                         0 -> todayLabel

@@ -1268,6 +1268,7 @@ public struct ProjectEditorSheetView: View {
     @State private var areaId: String?
     @State private var hasDeadline: Bool
     @State private var deadlineDate: Date
+    @State private var isPrivate: Bool
 
     public init(store: ThingsbookStore, existingProject: Project? = nil, defaultAreaId: String? = nil) {
         self.store = store
@@ -1281,6 +1282,7 @@ public struct ProjectEditorSheetView: View {
             initialValue: existingProject?.deadline.map { DateEpochConverter.date(fromMillis: $0) }
                 ?? Date().addingTimeInterval(7 * 86_400)
         )
+        _isPrivate = State(initialValue: existingProject?.isPrivate ?? false)
     }
 
     public var body: some View {
@@ -1318,6 +1320,10 @@ public struct ProjectEditorSheetView: View {
                 }
             }
 
+            Toggle(isOn: $isPrivate) {
+                Label(store.tr("v37_private_badge"), systemImage: isPrivate ? "lock.fill" : "lock")
+            }
+
             if let existing = existingProject {
                 let projAttachments = store.projectAttachments[existing.id] ?? []
                 if projAttachments.isEmpty {
@@ -1348,13 +1354,18 @@ public struct ProjectEditorSheetView: View {
                         proj.notes = notes
                         proj.areaId = areaId
                         proj.deadline = dl
+                        proj.isPrivate = isPrivate
                         try? store.database.updateProject(proj)
-                    } else if let created = try? store.database.createProject(
+                    } else if var created = try? store.database.createProject(
                         title: cleanTitle,
                         notes: notes,
                         areaId: areaId,
                         deadline: dl
                     ) {
+                        if isPrivate {
+                            created.isPrivate = true
+                            try? store.database.updateProject(created)
+                        }
                         store.selectedDestination = .project(created.id)
                     }
                     dismiss()
@@ -1374,12 +1385,14 @@ public struct AreaEditorSheetView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var title: String
+    @State private var isPrivate: Bool
     @State private var errorMessage: String?
 
     public init(store: ThingsbookStore, existingArea: Area? = nil) {
         self.store = store
         self.existingArea = existingArea
         _title = State(initialValue: existingArea?.title ?? "")
+        _isPrivate = State(initialValue: existingArea?.isPrivate ?? false)
     }
 
     public var body: some View {
@@ -1390,6 +1403,10 @@ public struct AreaEditorSheetView: View {
             TextField(store.tr("entity_area"), text: $title)
                 .textFieldStyle(.roundedBorder)
                 .onSubmit(saveArea)
+
+            Toggle(isOn: $isPrivate) {
+                Label(store.tr("v37_private_badge"), systemImage: isPrivate ? "lock.fill" : "lock")
+            }
 
             if let errorMessage {
                 Text(errorMessage)
@@ -1417,9 +1434,14 @@ public struct AreaEditorSheetView: View {
         do {
             if var area = existingArea {
                 area.title = clean
+                area.isPrivate = isPrivate
                 try store.database.updateArea(area)
             } else {
-                let created = try store.database.createArea(title: clean)
+                var created = try store.database.createArea(title: clean)
+                if isPrivate {
+                    created.isPrivate = true
+                    try store.database.updateArea(created)
+                }
                 store.selectedDestination = .area(created.id)
             }
             dismiss()

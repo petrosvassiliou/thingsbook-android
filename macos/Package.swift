@@ -15,6 +15,10 @@ let package = Package(
         .executable(
             name: "Thingsbook",
             targets: ["ThingsbookMac"]
+        ),
+        .executable(
+            name: "ThingsbookWidgets",
+            targets: ["ThingsbookWidgets"]
         )
     ],
     targets: [
@@ -42,10 +46,23 @@ let package = Package(
             linkerSettings: [
                 .linkedFramework("SwiftUI"),
                 .linkedFramework("AppKit"),
+                .linkedFramework("AppIntents"),
+                .linkedFramework("WidgetKit"),
                 .linkedFramework("UniformTypeIdentifiers"),
                 .linkedFramework("PDFKit"),
                 .linkedFramework("Speech"),
                 .linkedFramework("AVFoundation")
+            ]
+        ),
+        .executableTarget(
+            name: "ThingsbookWidgets",
+            dependencies: ["ThingsbookCore"],
+            path: "Sources/ThingsbookWidgets",
+            linkerSettings: [
+                .linkedFramework("SwiftUI"),
+                .linkedFramework("WidgetKit"),
+                .linkedFramework("AppIntents"),
+                .unsafeFlags(["-Xlinker", "-e", "-Xlinker", "_NSExtensionMain"])
             ]
         ),
         .testTarget(

@@ -229,7 +229,9 @@ import com.pv.thingsbook.domain.model.TaskStatus
 import com.pv.thingsbook.domain.model.TimeblockScheduleUtils
 import com.pv.thingsbook.domain.model.computeTodayCapacitySummary
 import com.pv.thingsbook.domain.model.filterTasksForPerspective
+import com.pv.thingsbook.domain.model.filterWorkCapacityTasks
 import com.pv.thingsbook.domain.model.formatDurationCompact
+import com.pv.thingsbook.domain.model.formatHoursMinutes
 import com.pv.thingsbook.domain.model.sortTasksForView
 import com.pv.thingsbook.domain.parser.SmartSyntaxParser
 import com.pv.thingsbook.ui.components.AttachmentImportOutcome
@@ -413,6 +415,7 @@ fun ThingsSmartViewScreen(
     val upcomingCalendarEventsByDateTop by viewModel.upcomingCalendarEventsByDate.collectAsState()
     val workdayStartMinutesTop by viewModel.workdayStartMinutes.collectAsState()
     val workdayEndMinutesTop by viewModel.workdayEndMinutes.collectAsState()
+    val weekendWorkMinutesTop by viewModel.weekendWorkMinutes.collectAsState()
     val areaViewModesTop by viewModel.areaViewModes.collectAsState()
     val geminiInitialTabTop by viewModel.geminiInitialTab.collectAsState()
     val geminiDayPlanPreviewTop by viewModel.geminiDayPlanPreview.collectAsState()
@@ -518,14 +521,23 @@ fun ThingsSmartViewScreen(
     val todayCapacitySummary: Pair<Int, Int> = remember(
         todayTasks,
         eveningTasks,
+        activeProjects,
+        areas,
         rawTodayCalendarEventsTop,
         calendarEventsEnabledTop,
         todayDayStartMillis,
         todayDayEndMillis,
         workdayStartMinutesTop,
-        workdayEndMinutesTop
+        workdayEndMinutesTop,
+        weekendWorkMinutesTop
     ) {
-        val combinedToday = (todayTasks + eveningTasks).distinctBy { it.id }
+        val projectsById = activeProjects.associateBy { it.id }
+        val areasById = areas.associateBy { it.id }
+        val combinedToday = filterWorkCapacityTasks(
+            tasks = (todayTasks + eveningTasks).distinctBy { it.id },
+            projectsById = projectsById,
+            areasById = areasById
+        )
         val activeCalEvents = if (calendarEventsEnabledTop) rawTodayCalendarEventsTop else emptyList()
         computeTodayCapacitySummary(
             tasks = combinedToday,
@@ -533,7 +545,8 @@ fun ThingsSmartViewScreen(
             dayStartMillis = todayDayStartMillis,
             dayEndMillis = todayDayEndMillis,
             workdayStartMinutes = workdayStartMinutesTop,
-            workdayEndMinutes = workdayEndMinutesTop
+            workdayEndMinutes = workdayEndMinutesTop,
+            weekendWorkMinutes = weekendWorkMinutesTop
         )
     }
 
@@ -541,15 +554,29 @@ fun ThingsSmartViewScreen(
         todayTasks,
         eveningTasks,
         allOpenTasks,
+        activeProjects,
+        areas,
         rawTodayCalendarEventsTop,
         upcomingCalendarEventsByDateTop,
         calendarEventsEnabledTop,
         currentEpochDayTop,
         workdayStartMinutesTop,
         workdayEndMinutesTop,
+        weekendWorkMinutesTop,
         zoneTop
     ) {
-        val combinedToday = (todayTasks + eveningTasks).distinctBy { it.id }
+        val projectsById = activeProjects.associateBy { it.id }
+        val areasById = areas.associateBy { it.id }
+        val combinedToday = filterWorkCapacityTasks(
+            tasks = (todayTasks + eveningTasks).distinctBy { it.id },
+            projectsById = projectsById,
+            areasById = areasById
+        )
+        val filteredAllOpen = filterWorkCapacityTasks(
+            tasks = allOpenTasks,
+            projectsById = projectsById,
+            areasById = areasById
+        )
         val activeTodayCal = if (calendarEventsEnabledTop) rawTodayCalendarEventsTop else emptyList()
         val activeUpcomingCal = if (calendarEventsEnabledTop) {
             upcomingCalendarEventsByDateTop.mapKeys { it.key.toEpochDay() }
@@ -558,14 +585,15 @@ fun ThingsSmartViewScreen(
         }
         computeMultiDayWorkloadForecast(
             todayTasks = combinedToday,
-            allOpenTasks = allOpenTasks,
+            allOpenTasks = filteredAllOpen,
             todayCalendarEvents = activeTodayCal,
             upcomingCalendarEventsByEpochDay = activeUpcomingCal,
             todayEpochDay = currentEpochDayTop,
             daysCount = 7,
             workdayStartMinutes = workdayStartMinutesTop,
             workdayEndMinutes = workdayEndMinutesTop,
-            zoneId = zoneTop
+            zoneId = zoneTop,
+            weekendWorkMinutes = weekendWorkMinutesTop
         )
     }
 
@@ -1372,8 +1400,8 @@ fun ThingsSmartViewScreen(
 
                     if (isEffectiveTimelineFullScreen && isTodayTimelineActive) {
                         // Clean Single-Row Full Screen Today Timeline Header Bar
-                        val plannedFmt = formatDurationCompact(todayCapacitySummary.first) ?: "${todayCapacitySummary.first}m"
-                        val freeFmt = formatDurationCompact(todayCapacitySummary.second) ?: "0m"
+                        val plannedFmt = formatHoursMinutes(todayCapacitySummary.first)
+                        val freeFmt = formatHoursMinutes(todayCapacitySummary.second)
                         val exitFsLabel = stringResource(R.string.v30_timeline_exit_fullscreen)
                         Row(
                             modifier = Modifier
@@ -1715,6 +1743,7 @@ fun ThingsSmartViewScreen(
                                         viewModel.setTaskMilestone(taskId, isMilestone)
                                     },
                                     onToggleInProgress = { taskId -> viewModel.toggleTaskInProgress(taskId) },
+                                    onTogglePrivate = { taskId, isPriv -> viewModel.setTaskPrivate(taskId, isPriv) },
                                     onUpdateDuration = { taskId, mins ->
                                         viewModel.setStandaloneTaskDuration(taskId, mins)
                                     },
@@ -3131,6 +3160,7 @@ private fun ThingsMainTaskLazyList(
     val thisEveningTasksForForecast by viewModel.thisEveningTasks.collectAsState()
     val workdayStartMinutes by viewModel.workdayStartMinutes.collectAsState()
     val workdayEndMinutes by viewModel.workdayEndMinutes.collectAsState()
+    val weekendWorkMinutes by viewModel.weekendWorkMinutes.collectAsState()
     val todayCalendarEvents = remember(rawTodayCalendarEvents, currentEpochDay, calendarEventsEnabled) {
         if (!calendarEventsEnabled || rawTodayCalendarEvents.isEmpty()) {
             emptyList()
@@ -3948,7 +3978,17 @@ private fun ThingsMainTaskLazyList(
             val upcomingWorkloadForecast = if (neededUpcomingDays <= sevenDayWorkload.size) {
                 sevenDayWorkload
             } else {
-                val combinedTodayForForecast = (todayDaytimeTasksForForecast + thisEveningTasksForForecast).distinctBy { it.id }
+                val areasById = areas.associateBy { it.id }
+                val combinedTodayForForecast = filterWorkCapacityTasks(
+                    tasks = (todayDaytimeTasksForForecast + thisEveningTasksForForecast).distinctBy { it.id },
+                    projectsById = activeProjectById,
+                    areasById = areasById
+                )
+                val filteredAllOpenForForecast = filterWorkCapacityTasks(
+                    tasks = allOpenTasks,
+                    projectsById = activeProjectById,
+                    areasById = areasById
+                )
                 val activeTodayCal = if (calendarEventsEnabled) rawTodayCalendarEvents else emptyList()
                 val activeUpcomingCal = if (calendarEventsEnabled) {
                     upcomingCalendarEventsByDate.mapKeys { it.key.toEpochDay() }
@@ -3957,14 +3997,15 @@ private fun ThingsMainTaskLazyList(
                 }
                 computeMultiDayWorkloadForecast(
                     todayTasks = combinedTodayForForecast,
-                    allOpenTasks = allOpenTasks,
+                    allOpenTasks = filteredAllOpenForForecast,
                     todayCalendarEvents = activeTodayCal,
                     upcomingCalendarEventsByEpochDay = activeUpcomingCal,
                     todayEpochDay = currentEpochDay,
                     daysCount = neededUpcomingDays,
                     workdayStartMinutes = workdayStartMinutes,
                     workdayEndMinutes = workdayEndMinutes,
-                    zoneId = zone
+                    zoneId = zone,
+                    weekendWorkMinutes = weekendWorkMinutes
                 )
             }
             val workloadByEpochDay = upcomingWorkloadForecast.associateBy { it.epochDay }
@@ -4375,6 +4416,7 @@ private fun ThingsModalsOverlay(
     val geminiDayPlanPreview by viewModel.geminiDayPlanPreview.collectAsState()
     val workdayStartMinutes by viewModel.workdayStartMinutes.collectAsState()
     val workdayEndMinutes by viewModel.workdayEndMinutes.collectAsState()
+    val weekendWorkMinutes by viewModel.weekendWorkMinutes.collectAsState()
 
     val isAuthModalOpen by viewModel.isAuthModalOpen.collectAsState()
     val isSigningIn by viewModel.isSigningIn.collectAsState()
@@ -4526,6 +4568,10 @@ private fun ThingsModalsOverlay(
             workdayStartMinutes = workdayStartMinutes,
             workdayEndMinutes = workdayEndMinutes,
             onSetWorkdayBounds = { s, e -> viewModel.setWorkdayBounds(s, e) },
+            weekendWorkMinutes = weekendWorkMinutes,
+            onSetWeekendWorkMinutes = { viewModel.setWeekendWorkMinutes(it) },
+            areas = areas,
+            onSetAreaPrivate = { aId, isPriv -> viewModel.setAreaPrivate(aId, isPriv) },
             biometricAppLockEnabled = biometricAppLockEnabled,
             onSetBiometricAppLockEnabled = { viewModel.setBiometricAppLockEnabled(it) },
             onSetLocalOnlyDbMode = { viewModel.setLocalOnlyDbMode(it) },
@@ -4655,6 +4701,7 @@ private fun ThingsModalsOverlay(
             onMoveArea = { id, moveUp -> viewModel.moveArea(id, moveUp) },
             onDeleteArea = { id -> viewModel.deleteArea(id) },
             onOpenArea = { id -> viewModel.selectArea(id) },
+            onSetAreaPrivate = { id, isPriv -> viewModel.setAreaPrivate(id, isPriv) },
             onDismiss = { viewModel.setAreaManagerOpen(false) }
         )
     }
@@ -4673,13 +4720,14 @@ private fun ThingsModalsOverlay(
             areas = areas,
             preselectedAreaId = projectDialogPreselectedAreaId ?: contextualNavAreaId,
             locale = activeLocale,
-            onSaveProject = { title, notes, areaId, deadline ->
+            onSaveProject = { title, notes, areaId, deadline, isPrivate ->
                 viewModel.saveProject(
                     id = editingProject?.id,
                     title = title,
                     notes = notes,
                     areaId = areaId,
                     deadlineEpochMillis = deadline,
+                    isPrivate = isPrivate,
                     navigateToProject = editingProject == null
                 )
             },
@@ -7330,8 +7378,8 @@ private fun ViewTitleHeader(
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 if (todayPlannedMinutes > 0) {
-                    val plannedFmt = formatDurationCompact(todayPlannedMinutes) ?: "${todayPlannedMinutes}m"
-                    val freeFmt = formatDurationCompact(todayFreeMinutes) ?: "0m"
+                    val plannedFmt = formatHoursMinutes(todayPlannedMinutes)
+                    val freeFmt = formatHoursMinutes(todayFreeMinutes)
                     val capacityText = if (calendarEventsEnabled) {
                         stringResource(R.string.v30_today_capacity_summary, plannedFmt, freeFmt)
                     } else {
@@ -10757,14 +10805,14 @@ private fun UpcomingDayGroupHeader(
             }
 
             if (dayWorkload != null && dayWorkload.plannedTaskMinutes > 0) {
-                val plannedFmt = formatDurationCompact(dayWorkload.plannedTaskMinutes) ?: "${dayWorkload.plannedTaskMinutes}m"
+                val plannedFmt = formatHoursMinutes(dayWorkload.plannedTaskMinutes)
                 val pillText = if (dayWorkload.isOverloaded) {
                     stringResource(
                         R.string.v31_workload_overloaded_short,
-                        formatDurationCompact(dayWorkload.overloadedByMinutes)
+                        formatHoursMinutes(dayWorkload.overloadedByMinutes)
                     )
                 } else if (calendarEventsEnabled) {
-                    val freeFmt = formatDurationCompact(dayWorkload.freeWorkdayMinutes) ?: "0m"
+                    val freeFmt = formatHoursMinutes(dayWorkload.freeWorkdayMinutes)
                     stringResource(R.string.v30_today_capacity_summary, plannedFmt, freeFmt)
                 } else {
                     stringResource(R.string.v30_today_planned_only, plannedFmt)

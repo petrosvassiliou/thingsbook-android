@@ -801,15 +801,15 @@ public struct SmartViewCanvas: View {
             Spacer()
 
             if let dayWorkload, dayWorkload.plannedTaskMinutes > 0 {
-                let plannedFmt = TaskItem.formatCompactDuration(dayWorkload.plannedTaskMinutes)
+                let plannedFmt = TaskItem.formatHoursMinutes(dayWorkload.plannedTaskMinutes)
                 let pillText: String = {
                     if dayWorkload.isOverloaded {
                         return store.trf(
                             "v31_workload_overloaded_short",
-                            TaskItem.formatCompactDuration(dayWorkload.overloadedByMinutes)
+                            TaskItem.formatHoursMinutes(dayWorkload.overloadedByMinutes)
                         )
                     } else if store.preferences.calendarEventsEnabled {
-                        let freeFmt = TaskItem.formatCompactDuration(dayWorkload.freeWorkdayMinutes)
+                        let freeFmt = TaskItem.formatHoursMinutes(dayWorkload.freeWorkdayMinutes)
                         return store.trf("v30_today_capacity_summary", plannedFmt, freeFmt)
                     } else {
                         return store.trf("v30_today_planned_only", plannedFmt)

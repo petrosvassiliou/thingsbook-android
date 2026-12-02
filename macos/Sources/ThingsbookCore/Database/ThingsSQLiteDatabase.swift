@@ -64,8 +64,10 @@ public struct SyncDirtyBatch: Sendable {
 public struct RemoteDeltaBatch: Sendable {
     public var tags: [Tag]
     public var areas: [Area]
+    public var areaOmittedPrivateIds: Set<String>
     public var projects: [Project]
     public var projectOmittedV30Ids: Set<String>
+    public var projectOmittedPrivateIds: Set<String>
     public var headings: [Heading]
     public var headingOmittedStartDateIds: Set<String>
     public var headingOmittedEndDateIds: Set<String>
@@ -77,6 +79,7 @@ public struct RemoteDeltaBatch: Sendable {
     public var taskOmittedV30TaskIds: Set<String>
     public var taskOmittedActualMinutesIds: Set<String>
     public var taskOmittedInProgressIds: Set<String>
+    public var taskOmittedPrivateIds: Set<String>
     public var checklistItems: [ChecklistItem]
     public var attachments: [RemoteAttachmentDelta]
     public var projectTemplates: [ProjectTemplate]
@@ -84,8 +87,10 @@ public struct RemoteDeltaBatch: Sendable {
     public init(
         tags: [Tag] = [],
         areas: [Area] = [],
+        areaOmittedPrivateIds: Set<String> = [],
         projects: [Project] = [],
         projectOmittedV30Ids: Set<String> = [],
+        projectOmittedPrivateIds: Set<String> = [],
         headings: [Heading] = [],
         headingOmittedStartDateIds: Set<String> = [],
         headingOmittedEndDateIds: Set<String> = [],
@@ -97,14 +102,17 @@ public struct RemoteDeltaBatch: Sendable {
         taskOmittedV30TaskIds: Set<String> = [],
         taskOmittedActualMinutesIds: Set<String> = [],
         taskOmittedInProgressIds: Set<String> = [],
+        taskOmittedPrivateIds: Set<String> = [],
         checklistItems: [ChecklistItem] = [],
         attachments: [RemoteAttachmentDelta] = [],
         projectTemplates: [ProjectTemplate] = []
     ) {
         self.tags = tags
         self.areas = areas
+        self.areaOmittedPrivateIds = areaOmittedPrivateIds
         self.projects = projects
         self.projectOmittedV30Ids = projectOmittedV30Ids
+        self.projectOmittedPrivateIds = projectOmittedPrivateIds
         self.headings = headings
         self.headingOmittedStartDateIds = headingOmittedStartDateIds
         self.headingOmittedEndDateIds = headingOmittedEndDateIds
@@ -116,6 +124,7 @@ public struct RemoteDeltaBatch: Sendable {
         self.taskOmittedV30TaskIds = taskOmittedV30TaskIds
         self.taskOmittedActualMinutesIds = taskOmittedActualMinutesIds
         self.taskOmittedInProgressIds = taskOmittedInProgressIds
+        self.taskOmittedPrivateIds = taskOmittedPrivateIds
         self.checklistItems = checklistItems
         self.attachments = attachments
         self.projectTemplates = projectTemplates
@@ -296,6 +305,7 @@ public final class ThingsSQLiteDatabase: @unchecked Sendable {
             title TEXT NOT NULL,
             sort_order REAL NOT NULL DEFAULT 0.0,
             tag_ids_json TEXT NOT NULL DEFAULT '[]',
+            is_private INTEGER NOT NULL DEFAULT 0,
             created_at INTEGER NOT NULL,
             updated_at INTEGER NOT NULL,
             is_deleted INTEGER NOT NULL DEFAULT 0,
@@ -317,6 +327,7 @@ public final class ThingsSQLiteDatabase: @unchecked Sendable {
             tag_ids_json TEXT NOT NULL DEFAULT '[]',
             workspace_id TEXT DEFAULT NULL,
             view_mode TEXT DEFAULT NULL,
+            is_private INTEGER NOT NULL DEFAULT 0,
             created_at INTEGER NOT NULL,
             updated_at INTEGER NOT NULL,
             is_deleted INTEGER NOT NULL DEFAULT 0,
@@ -362,6 +373,7 @@ public final class ThingsSQLiteDatabase: @unchecked Sendable {
             is_pinned INTEGER NOT NULL DEFAULT 0,
             is_milestone INTEGER NOT NULL DEFAULT 0,
             is_in_progress INTEGER NOT NULL DEFAULT 0,
+            is_private INTEGER NOT NULL DEFAULT 0,
             effort_level TEXT DEFAULT NULL,
             blocked_by_json TEXT NOT NULL DEFAULT '[]',
             workspace_id TEXT DEFAULT NULL,
@@ -489,6 +501,11 @@ public final class ThingsSQLiteDatabase: @unchecked Sendable {
 
         // Safe non-destructive v3.3.0 column migration
         try? execLocked("ALTER TABLE tasks ADD COLUMN is_in_progress INTEGER NOT NULL DEFAULT 0;")
+
+        // Safe non-destructive v3.7.0 column migrations (synced Private flags)
+        try? execLocked("ALTER TABLE areas ADD COLUMN is_private INTEGER NOT NULL DEFAULT 0;")
+        try? execLocked("ALTER TABLE projects ADD COLUMN is_private INTEGER NOT NULL DEFAULT 0;")
+        try? execLocked("ALTER TABLE tasks ADD COLUMN is_private INTEGER NOT NULL DEFAULT 0;")
 
         try installFts5Locked()
     }
@@ -882,7 +899,7 @@ public final class ThingsSQLiteDatabase: @unchecked Sendable {
                                t.recurrence_rule, t.sort_order, t.tag_ids_json, t.created_at, t.updated_at, t.is_deleted,
                                t.scheduled_start_minutes, t.duration_minutes,
                                t.is_pinned, t.effort_level, t.blocked_by_json, t.workspace_id, t.assignee_id, t.is_milestone,
-                               t.actual_minutes, t.is_in_progress
+                               t.actual_minutes, t.is_in_progress, t.is_private
                         FROM tasks t
                         JOIN tasks_fts fts ON t.rowid = fts.rowid
                         WHERE tasks_fts MATCH ? AND t.is_deleted = 0\(statusClause)\(inProgClause)
@@ -896,7 +913,7 @@ public final class ThingsSQLiteDatabase: @unchecked Sendable {
                                t.recurrence_rule, t.sort_order, t.tag_ids_json, t.created_at, t.updated_at, t.is_deleted,
                                t.scheduled_start_minutes, t.duration_minutes,
                                t.is_pinned, t.effort_level, t.blocked_by_json, t.workspace_id, t.assignee_id, t.is_milestone,
-                               t.actual_minutes, t.is_in_progress
+                               t.actual_minutes, t.is_in_progress, t.is_private
                         FROM tasks t
                         WHERE t.is_deleted = 0\(statusClause)\(inProgClause)
                         ORDER BY CASE WHEN t.status = 'OPEN' THEN 0 ELSE 1 END ASC, t.updated_at DESC
@@ -937,7 +954,8 @@ public final class ThingsSQLiteDatabase: @unchecked Sendable {
                                (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id AND t.is_deleted = 0 AND t.status != 'CANCELED') AS total_cnt,
                                (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id AND t.is_deleted = 0 AND t.status = 'COMPLETED') AS comp_cnt,
                                p.last_reviewed_at, p.workspace_id, p.view_mode,
-                               (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id AND t.is_deleted = 0 AND t.status = 'OPEN' AND t.is_in_progress = 1) AS in_prog_cnt
+                               (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id AND t.is_deleted = 0 AND t.status = 'OPEN' AND t.is_in_progress = 1) AS in_prog_cnt,
+                               p.is_private
                         FROM projects p
                         JOIN projects_fts fts ON p.rowid = fts.rowid
                         WHERE projects_fts MATCH ? AND p.is_deleted = 0\(projStatusClause)
@@ -951,7 +969,8 @@ public final class ThingsSQLiteDatabase: @unchecked Sendable {
                                (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id AND t.is_deleted = 0 AND t.status != 'CANCELED') AS total_cnt,
                                (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id AND t.is_deleted = 0 AND t.status = 'COMPLETED') AS comp_cnt,
                                p.last_reviewed_at, p.workspace_id, p.view_mode,
-                               (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id AND t.is_deleted = 0 AND t.status = 'OPEN' AND t.is_in_progress = 1) AS in_prog_cnt
+                               (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id AND t.is_deleted = 0 AND t.status = 'OPEN' AND t.is_in_progress = 1) AS in_prog_cnt,
+                               p.is_private
                         FROM projects p
                         WHERE p.is_deleted = 0\(projStatusClause)
                         ORDER BY p.sort_order ASC
@@ -5154,7 +5173,8 @@ public final class ThingsSQLiteDatabase: @unchecked Sendable {
                     sortOrder: $0.sortOrder,
                     tagIdsJson: encodeStringArray($0.tagIds),
                     createdAt: $0.createdAt,
-                    updatedAt: $0.updatedAt
+                    updatedAt: $0.updatedAt,
+                    isPrivate: $0.isPrivate
                 )
             }
 
@@ -5175,7 +5195,8 @@ public final class ThingsSQLiteDatabase: @unchecked Sendable {
                     workspaceId: $0.workspaceId,
                     viewMode: $0.viewMode,
                     createdAt: $0.createdAt,
-                    updatedAt: $0.updatedAt
+                    updatedAt: $0.updatedAt,
+                    isPrivate: $0.isPrivate
                 )
             }
 
@@ -5235,7 +5256,8 @@ public final class ThingsSQLiteDatabase: @unchecked Sendable {
                     tagIdsJson: encodeStringArray(t.tagIds),
                     createdAt: t.createdAt,
                     updatedAt: t.updatedAt,
-                    isInProgress: t.status == .open && t.isInProgress
+                    isInProgress: t.status == .open && t.isInProgress,
+                    isPrivate: t.isPrivate
                 )
             }
 
@@ -5335,7 +5357,8 @@ public final class ThingsSQLiteDatabase: @unchecked Sendable {
                 viewSortMode: preferences.viewSortMode,
                 savedPerspectivesJson: encodedPerspectivesJson,
                 workdayStartMinutes: preferences.workdayStartMinutes,
-                workdayEndMinutes: preferences.workdayEndMinutes
+                workdayEndMinutes: preferences.workdayEndMinutes,
+                weekendWorkMinutes: preferences.weekendWorkMinutes
             )
 
             return ThingsbookBackupPayload(
@@ -5415,7 +5438,8 @@ public final class ThingsSQLiteDatabase: @unchecked Sendable {
                         sortOrder: dto.sortOrder,
                         tagIds: decodeStringArray(dto.tagIdsJson).filter { validTagIds.contains($0) },
                         createdAt: dto.createdAt,
-                        updatedAt: dto.updatedAt
+                        updatedAt: dto.updatedAt,
+                        isPrivate: dto.isPrivate
                     )
                     try upsertAreaLocked(area, isDirty: true)
                 }
@@ -5440,7 +5464,8 @@ public final class ThingsSQLiteDatabase: @unchecked Sendable {
                         workspaceId: dto.workspaceId,
                         viewMode: dto.viewMode,
                         createdAt: dto.createdAt,
-                        updatedAt: dto.updatedAt
+                        updatedAt: dto.updatedAt,
+                        isPrivate: dto.isPrivate
                     )
                     try upsertProjectLocked(proj, isDirty: true)
                 }
@@ -5491,7 +5516,8 @@ public final class ThingsSQLiteDatabase: @unchecked Sendable {
                         assigneeId: dto.assigneeId,
                         createdAt: dto.createdAt,
                         updatedAt: dto.updatedAt,
-                        isInProgress: TaskStatus.normalized(dto.status) == .open && dto.isInProgress
+                        isInProgress: TaskStatus.normalized(dto.status) == .open && dto.isInProgress,
+                        isPrivate: dto.isPrivate
                     )
                     try upsertTaskLocked(task, tagIds: mergedTags, isDirty: true)
                 }
@@ -5744,6 +5770,15 @@ public final class ThingsSQLiteDatabase: @unchecked Sendable {
                     if shouldApplyRemoteLocked(table: "areas", id: remote.id, remoteUpdatedAt: remote.updatedAt) {
                         var toSave = remote
                         toSave.updatedAt = min(remote.updatedAt, maxAllowed)
+                        if !toSave.isDeleted, deltas.areaOmittedPrivateIds.contains(remote.id) {
+                            let safeId = remote.id.replacingOccurrences(of: "'", with: "''")
+                            if let existingLocal = try? fetchAreasWhereLocked("id = '\(safeId)'").first, !existingLocal.isDeleted {
+                                toSave.isPrivate = existingLocal.isPrivate
+                            }
+                        }
+                        if toSave.isDeleted {
+                            toSave.isPrivate = false
+                        }
                         let remappedTags = Self.remapTagIdList(toSave.tagIds, using: tagRemap)
                         toSave.tagIds = remappedTags.ids
                         let markDirty = remappedTags.didRemap && !toSave.isDeleted
@@ -5774,6 +5809,12 @@ public final class ThingsSQLiteDatabase: @unchecked Sendable {
                         if let existingLocal, !toSave.isDeleted, deltas.projectOmittedV30Ids.contains(remote.id) {
                             if toSave.workspaceId == nil { toSave.workspaceId = existingLocal.workspaceId }
                             if toSave.viewMode == nil { toSave.viewMode = existingLocal.viewMode }
+                        }
+                        if let existingLocal, !toSave.isDeleted, deltas.projectOmittedPrivateIds.contains(remote.id) {
+                            toSave.isPrivate = existingLocal.isPrivate
+                        }
+                        if toSave.isDeleted {
+                            toSave.isPrivate = false
                         }
                         let remappedTags = Self.remapTagIdList(toSave.tagIds, using: tagRemap)
                         toSave.tagIds = remappedTags.ids
@@ -5922,8 +5963,16 @@ public final class ThingsSQLiteDatabase: @unchecked Sendable {
                                deltas.taskOmittedInProgressIds.contains(remote.id) {
                                 toSave.isInProgress = existingLocal.isInProgress
                             }
+                            if let existingLocal,
+                               !toSave.isDeleted,
+                               deltas.taskOmittedPrivateIds.contains(remote.id) {
+                                toSave.isPrivate = existingLocal.isPrivate
+                            }
                             if toSave.status != .open || toSave.isDeleted {
                                 toSave.isInProgress = false
+                            }
+                            if toSave.isDeleted {
+                                toSave.isPrivate = false
                             }
                             let rawTags = deltas.taskTagIdsByTaskId[remote.id] ?? remote.tagIds
                             let remappedTags = Self.remapTagIdList(rawTags, using: tagRemap)
@@ -6754,12 +6803,13 @@ public final class ThingsSQLiteDatabase: @unchecked Sendable {
 
     private func upsertAreaLocked(_ area: Area, isDirty: Bool) throws {
         let stmt = try prepareLocked("""
-            INSERT INTO areas (id, title, sort_order, tag_ids_json, created_at, updated_at, is_deleted, is_dirty)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO areas (id, title, sort_order, tag_ids_json, is_private, created_at, updated_at, is_deleted, is_dirty)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 title = excluded.title,
                 sort_order = excluded.sort_order,
                 tag_ids_json = excluded.tag_ids_json,
+                is_private = excluded.is_private,
                 updated_at = excluded.updated_at,
                 is_deleted = excluded.is_deleted,
                 is_dirty = excluded.is_dirty;
@@ -6769,10 +6819,11 @@ public final class ThingsSQLiteDatabase: @unchecked Sendable {
         bindText(stmt, 2, area.title)
         sqlite3_bind_double(stmt, 3, area.sortOrder)
         bindText(stmt, 4, encodeStringArray(area.tagIds))
-        bindInt64(stmt, 5, area.createdAt)
-        bindInt64(stmt, 6, area.updatedAt)
-        bindBool(stmt, 7, area.isDeleted)
-        bindBool(stmt, 8, isDirty)
+        bindBool(stmt, 5, !area.isDeleted && area.isPrivate)
+        bindInt64(stmt, 6, area.createdAt)
+        bindInt64(stmt, 7, area.updatedAt)
+        bindBool(stmt, 8, area.isDeleted)
+        bindBool(stmt, 9, isDirty)
         if sqlite3_step(stmt) != SQLITE_DONE {
             throw ThingsDatabaseError.sqlError(currentErrorMessageLocked())
         }
@@ -6785,8 +6836,8 @@ public final class ThingsSQLiteDatabase: @unchecked Sendable {
             INSERT INTO projects (
                 id, area_id, title, notes, status, schedule_state, when_date, deadline,
                 completed_at, last_reviewed_at, sort_order, tag_ids_json, workspace_id, view_mode,
-                created_at, updated_at, is_deleted, is_purged, is_dirty
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                is_private, created_at, updated_at, is_deleted, is_purged, is_dirty
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 area_id = excluded.area_id,
                 title = excluded.title,
@@ -6801,6 +6852,7 @@ public final class ThingsSQLiteDatabase: @unchecked Sendable {
                 tag_ids_json = excluded.tag_ids_json,
                 workspace_id = excluded.workspace_id,
                 view_mode = excluded.view_mode,
+                is_private = excluded.is_private,
                 updated_at = excluded.updated_at,
                 is_deleted = excluded.is_deleted,
                 is_purged = CASE
@@ -6825,11 +6877,12 @@ public final class ThingsSQLiteDatabase: @unchecked Sendable {
         bindText(stmt, 12, encodeStringArray(uniqueTags))
         bindText(stmt, 13, isPurgedTombstone ? nil : project.workspaceId)
         bindText(stmt, 14, isPurgedTombstone ? nil : project.viewMode)
-        bindInt64(stmt, 15, project.createdAt)
-        bindInt64(stmt, 16, project.updatedAt)
-        bindBool(stmt, 17, project.isDeleted)
-        bindBool(stmt, 18, isPurgedTombstone)
-        bindBool(stmt, 19, isDirty)
+        bindBool(stmt, 15, !project.isDeleted && project.isPrivate)
+        bindInt64(stmt, 16, project.createdAt)
+        bindInt64(stmt, 17, project.updatedAt)
+        bindBool(stmt, 18, project.isDeleted)
+        bindBool(stmt, 19, isPurgedTombstone)
+        bindBool(stmt, 20, isDirty)
         if sqlite3_step(stmt) != SQLITE_DONE {
             throw ThingsDatabaseError.sqlError(currentErrorMessageLocked())
         }
@@ -6939,6 +6992,7 @@ public final class ThingsSQLiteDatabase: @unchecked Sendable {
             return Int64(min(48_000, m))
         }()
         let effectiveInProgress = !task.isDeleted && task.status == .open && task.isInProgress
+        let effectivePrivate = !task.isDeleted && task.isPrivate
         let stmt = try prepareLocked("""
             INSERT INTO tasks (
                 id, title, notes, status, schedule_state, when_date, deadline, reminder_time,
@@ -6946,8 +7000,8 @@ public final class ThingsSQLiteDatabase: @unchecked Sendable {
                 completed_at, project_id, heading_id, area_id, recurrence_rule, sort_order,
                 is_pinned, is_milestone, effort_level, blocked_by_json, workspace_id, assignee_id,
                 tag_ids_json, created_at, updated_at, is_deleted, is_purged, is_dirty,
-                actual_minutes, is_in_progress
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                actual_minutes, is_in_progress, is_private
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 title = excluded.title,
                 notes = excluded.notes,
@@ -6968,6 +7022,7 @@ public final class ThingsSQLiteDatabase: @unchecked Sendable {
                 is_pinned = excluded.is_pinned,
                 is_milestone = excluded.is_milestone,
                 is_in_progress = excluded.is_in_progress,
+                is_private = excluded.is_private,
                 effort_level = excluded.effort_level,
                 blocked_by_json = excluded.blocked_by_json,
                 workspace_id = excluded.workspace_id,
@@ -7013,6 +7068,7 @@ public final class ThingsSQLiteDatabase: @unchecked Sendable {
         bindBool(stmt, 28, isDirty)
         bindInt64(stmt, 29, effectiveActualMinutes)
         bindBool(stmt, 30, effectiveInProgress)
+        bindBool(stmt, 31, effectivePrivate)
         if sqlite3_step(stmt) != SQLITE_DONE {
             throw ThingsDatabaseError.sqlError(currentErrorMessageLocked())
         }
@@ -7066,13 +7122,14 @@ public final class ThingsSQLiteDatabase: @unchecked Sendable {
     private func fetchAreasWhereLocked(_ whereClause: String) throws -> [Area] {
         let activeTagIds = Set((try fetchActiveTagsLocked()).map(\.id))
         let stmt = try prepareLocked("""
-            SELECT id, title, sort_order, tag_ids_json, created_at, updated_at, is_deleted
+            SELECT id, title, sort_order, tag_ids_json, created_at, updated_at, is_deleted, is_private
             FROM areas WHERE \(whereClause) ORDER BY sort_order ASC;
         """)
         defer { sqlite3_finalize(stmt) }
         var out: [Area] = []
         while sqlite3_step(stmt) == SQLITE_ROW {
             let isDeleted = colBool(stmt, 6)
+            let isPrivate = !isDeleted && colBool(stmt, 7)
             let decodedTags = decodeStringArray(colString(stmt, 3)).filter { activeTagIds.contains($0) }
             out.append(
                 Area(
@@ -7082,7 +7139,8 @@ public final class ThingsSQLiteDatabase: @unchecked Sendable {
                     tagIds: isDeleted ? [] : decodedTags,
                     createdAt: sqlite3_column_int64(stmt, 4),
                     updatedAt: sqlite3_column_int64(stmt, 5),
-                    isDeleted: isDeleted
+                    isDeleted: isDeleted,
+                    isPrivate: isPrivate
                 )
             )
         }
@@ -7148,7 +7206,8 @@ public final class ThingsSQLiteDatabase: @unchecked Sendable {
                    (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id AND t.is_deleted = 0 AND t.status != 'CANCELED') AS total_cnt,
                    (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id AND t.is_deleted = 0 AND t.status = 'COMPLETED') AS comp_cnt,
                    p.last_reviewed_at, p.workspace_id, p.view_mode,
-                   (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id AND t.is_deleted = 0 AND t.status = 'OPEN' AND t.is_in_progress = 1) AS in_prog_cnt
+                   (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id AND t.is_deleted = 0 AND t.status = 'OPEN' AND t.is_in_progress = 1) AS in_prog_cnt,
+                   p.is_private
             FROM projects p WHERE p.id = ? LIMIT 1;
         """)
         defer { sqlite3_finalize(stmt) }
@@ -7172,7 +7231,8 @@ public final class ThingsSQLiteDatabase: @unchecked Sendable {
                    (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id AND t.is_deleted = 0 AND t.status != 'CANCELED') AS total_cnt,
                    (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id AND t.is_deleted = 0 AND t.status = 'COMPLETED') AS comp_cnt,
                    p.last_reviewed_at, p.workspace_id, p.view_mode,
-                   (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id AND t.is_deleted = 0 AND t.status = 'OPEN' AND t.is_in_progress = 1) AS in_prog_cnt
+                   (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id AND t.is_deleted = 0 AND t.status = 'OPEN' AND t.is_in_progress = 1) AS in_prog_cnt,
+                   p.is_private
             FROM projects p WHERE \(whereClause) ORDER BY p.sort_order ASC;
         """)
         defer { sqlite3_finalize(stmt) }
@@ -7226,7 +7286,8 @@ public final class ThingsSQLiteDatabase: @unchecked Sendable {
             createdAt: sqlite3_column_int64(stmt, 11),
             updatedAt: sqlite3_column_int64(stmt, 12),
             isDeleted: isDeleted,
-            inProgressTaskCount: isDeleted ? 0 : Int(colInt64(stmt, 19) ?? 0)
+            inProgressTaskCount: isDeleted ? 0 : Int(colInt64(stmt, 19) ?? 0),
+            isPrivate: !isDeleted && colBool(stmt, 20)
         )
     }
 
@@ -7458,7 +7519,7 @@ public final class ThingsSQLiteDatabase: @unchecked Sendable {
                    tag_ids_json, created_at, updated_at, is_deleted,
                    scheduled_start_minutes, duration_minutes,
                    is_pinned, effort_level, blocked_by_json, workspace_id, assignee_id, is_milestone,
-                   actual_minutes, is_in_progress
+                   actual_minutes, is_in_progress, is_private
             FROM tasks WHERE \(whereClause) ORDER BY \(orderBy);
         """)
         defer { sqlite3_finalize(stmt) }
@@ -7499,6 +7560,7 @@ public final class ThingsSQLiteDatabase: @unchecked Sendable {
         let isMilestone = !isDeleted && colBool(stmt, 25)
         let actualMinutes = isDeleted ? nil : colInt64(stmt, 26).map(Int.init)
         let isInProgress = !isDeleted && status == .open && colBool(stmt, 27)
+        let isPrivate = !isDeleted && colBool(stmt, 28)
 
         return TaskItem(
             id: id,
@@ -7530,7 +7592,8 @@ public final class ThingsSQLiteDatabase: @unchecked Sendable {
             createdAt: sqlite3_column_int64(stmt, 15),
             updatedAt: sqlite3_column_int64(stmt, 16),
             isDeleted: isDeleted,
-            isInProgress: isInProgress
+            isInProgress: isInProgress,
+            isPrivate: isPrivate
         )
     }
 

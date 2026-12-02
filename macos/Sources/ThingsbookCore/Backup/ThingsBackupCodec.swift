@@ -92,14 +92,16 @@ public struct BackupAreaDto: Codable, Equatable, Sendable {
     public var title: String
     public var sortOrder: Double
     public var tagIdsJson: String
+    public var isPrivate: Bool
     public var createdAt: Int64
     public var updatedAt: Int64
 
-    public init(id: String, title: String, sortOrder: Double = 0, tagIdsJson: String = "[]", createdAt: Int64 = 0, updatedAt: Int64 = 0) {
+    public init(id: String, title: String, sortOrder: Double = 0, tagIdsJson: String = "[]", createdAt: Int64 = 0, updatedAt: Int64 = 0, isPrivate: Bool = false) {
         self.id = id
         self.title = title
         self.sortOrder = sortOrder
         self.tagIdsJson = tagIdsJson
+        self.isPrivate = isPrivate
         self.createdAt = createdAt
         self.updatedAt = updatedAt
     }
@@ -110,6 +112,7 @@ public struct BackupAreaDto: Codable, Equatable, Sendable {
         self.title = (try? c.decode(String.self, forKey: .title)) ?? ""
         self.sortOrder = (try? c.decode(Double.self, forKey: .sortOrder)) ?? 0
         self.tagIdsJson = (try? c.decode(String.self, forKey: .tagIdsJson)) ?? "[]"
+        self.isPrivate = (try? c.decodeIfPresent(Bool.self, forKey: .isPrivate)) ?? false
         self.createdAt = (try? c.decode(Int64.self, forKey: .createdAt)) ?? 0
         self.updatedAt = (try? c.decode(Int64.self, forKey: .updatedAt)) ?? 0
     }
@@ -130,6 +133,7 @@ public struct BackupProjectDto: Codable, Equatable, Sendable {
     public var tagIdsJson: String
     public var workspaceId: String?
     public var viewMode: String?
+    public var isPrivate: Bool
     public var createdAt: Int64
     public var updatedAt: Int64
 
@@ -149,7 +153,8 @@ public struct BackupProjectDto: Codable, Equatable, Sendable {
         workspaceId: String? = nil,
         viewMode: String? = nil,
         createdAt: Int64 = 0,
-        updatedAt: Int64 = 0
+        updatedAt: Int64 = 0,
+        isPrivate: Bool = false
     ) {
         self.id = id
         self.areaId = areaId
@@ -165,6 +170,7 @@ public struct BackupProjectDto: Codable, Equatable, Sendable {
         self.tagIdsJson = tagIdsJson
         self.workspaceId = workspaceId
         self.viewMode = viewMode
+        self.isPrivate = isPrivate
         self.createdAt = createdAt
         self.updatedAt = updatedAt
     }
@@ -185,6 +191,7 @@ public struct BackupProjectDto: Codable, Equatable, Sendable {
         self.tagIdsJson = (try? c.decode(String.self, forKey: .tagIdsJson)) ?? "[]"
         self.workspaceId = try? c.decodeIfPresent(String.self, forKey: .workspaceId)
         self.viewMode = try? c.decodeIfPresent(String.self, forKey: .viewMode)
+        self.isPrivate = (try? c.decodeIfPresent(Bool.self, forKey: .isPrivate)) ?? false
         self.createdAt = (try? c.decode(Int64.self, forKey: .createdAt)) ?? 0
         self.updatedAt = (try? c.decode(Int64.self, forKey: .updatedAt)) ?? 0
     }
@@ -258,6 +265,7 @@ public struct BackupTaskDto: Codable, Equatable, Sendable {
     public var isPinned: Bool
     public var isMilestone: Bool
     public var isInProgress: Bool
+    public var isPrivate: Bool
     public var effortLevel: String?
     public var blockedByJson: String
     public var workspaceId: String?
@@ -293,7 +301,8 @@ public struct BackupTaskDto: Codable, Equatable, Sendable {
         tagIdsJson: String = "[]",
         createdAt: Int64 = 0,
         updatedAt: Int64 = 0,
-        isInProgress: Bool = false
+        isInProgress: Bool = false,
+        isPrivate: Bool = false
     ) {
         self.id = id
         self.title = title
@@ -315,6 +324,7 @@ public struct BackupTaskDto: Codable, Equatable, Sendable {
         self.isPinned = isPinned
         self.isMilestone = isMilestone
         self.isInProgress = isInProgress
+        self.isPrivate = isPrivate
         self.effortLevel = effortLevel
         self.blockedByJson = blockedByJson
         self.workspaceId = workspaceId
@@ -327,7 +337,7 @@ public struct BackupTaskDto: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case id, title, notes, status, scheduleState, whenDate, deadline, reminderTime
         case scheduledStartMinutes, durationMinutes, actualMinutes, completedAt, projectId, headingId, areaId
-        case recurrenceRuleJson, sortOrder, isPinned, isMilestone, isInProgress, effortLevel, blockedByJson, blockedByTaskIds
+        case recurrenceRuleJson, sortOrder, isPinned, isMilestone, isInProgress, isPrivate, effortLevel, blockedByJson, blockedByTaskIds
         case workspaceId, assigneeId, tagIdsJson, createdAt, updatedAt
     }
 
@@ -353,6 +363,7 @@ public struct BackupTaskDto: Codable, Equatable, Sendable {
         self.isPinned = (try? c.decodeIfPresent(Bool.self, forKey: .isPinned)) ?? false
         self.isMilestone = (try? c.decodeIfPresent(Bool.self, forKey: .isMilestone)) ?? false
         self.isInProgress = (try? c.decodeIfPresent(Bool.self, forKey: .isInProgress)) ?? false
+        self.isPrivate = (try? c.decodeIfPresent(Bool.self, forKey: .isPrivate)) ?? false
         self.effortLevel = try? c.decodeIfPresent(String.self, forKey: .effortLevel)
         if let rawJson = try? c.decodeIfPresent(String.self, forKey: .blockedByJson) {
             self.blockedByJson = rawJson
@@ -392,6 +403,7 @@ public struct BackupTaskDto: Codable, Equatable, Sendable {
         try c.encode(isPinned, forKey: .isPinned)
         try c.encode(isMilestone, forKey: .isMilestone)
         try c.encode(isInProgress, forKey: .isInProgress)
+        try c.encode(isPrivate, forKey: .isPrivate)
         try c.encodeIfPresent(effortLevel, forKey: .effortLevel)
         try c.encode(blockedByJson, forKey: .blockedByJson)
         try c.encodeIfPresent(workspaceId, forKey: .workspaceId)
@@ -638,6 +650,7 @@ public struct BackupPreferencesDto: Codable, Equatable, Sendable {
     public var savedPerspectivesJson: String?
     public var workdayStartMinutes: Int?
     public var workdayEndMinutes: Int?
+    public var weekendWorkMinutes: Int?
 
     public init(
         sidebarVisible: Bool? = nil,
@@ -653,7 +666,8 @@ public struct BackupPreferencesDto: Codable, Equatable, Sendable {
         viewSortMode: String? = nil,
         savedPerspectivesJson: String? = nil,
         workdayStartMinutes: Int? = nil,
-        workdayEndMinutes: Int? = nil
+        workdayEndMinutes: Int? = nil,
+        weekendWorkMinutes: Int? = nil
     ) {
         self.sidebarVisible = sidebarVisible
         self.dailyDigestEnabled = dailyDigestEnabled
@@ -669,6 +683,7 @@ public struct BackupPreferencesDto: Codable, Equatable, Sendable {
         self.savedPerspectivesJson = savedPerspectivesJson
         self.workdayStartMinutes = workdayStartMinutes
         self.workdayEndMinutes = workdayEndMinutes
+        self.weekendWorkMinutes = weekendWorkMinutes
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -676,7 +691,7 @@ public struct BackupPreferencesDto: Codable, Equatable, Sendable {
         case languageTag, calendarEventsEnabled, selectedCalendarIds
         case groupTodayByProjectOrArea, includeBetaUpdates
         case tagSortMode, viewSortMode, savedPerspectivesJson, savedPerspectives
-        case workdayStartMinutes, workdayEndMinutes
+        case workdayStartMinutes, workdayEndMinutes, weekendWorkMinutes
     }
 
     public init(from decoder: Decoder) throws {
@@ -703,6 +718,7 @@ public struct BackupPreferencesDto: Codable, Equatable, Sendable {
         }
         self.workdayStartMinutes = try? c.decodeIfPresent(Int.self, forKey: .workdayStartMinutes)
         self.workdayEndMinutes = try? c.decodeIfPresent(Int.self, forKey: .workdayEndMinutes)
+        self.weekendWorkMinutes = try? c.decodeIfPresent(Int.self, forKey: .weekendWorkMinutes)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -721,6 +737,7 @@ public struct BackupPreferencesDto: Codable, Equatable, Sendable {
         try c.encodeIfPresent(savedPerspectivesJson, forKey: .savedPerspectivesJson)
         try c.encodeIfPresent(workdayStartMinutes, forKey: .workdayStartMinutes)
         try c.encodeIfPresent(workdayEndMinutes, forKey: .workdayEndMinutes)
+        try c.encodeIfPresent(weekendWorkMinutes, forKey: .weekendWorkMinutes)
     }
 }
 

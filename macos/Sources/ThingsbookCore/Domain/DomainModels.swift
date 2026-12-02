@@ -6,6 +6,7 @@ public struct Area: Identifiable, Equatable, Hashable, Codable, Sendable {
     public var title: String
     public var sortOrder: Double
     public var tagIds: [String]
+    public var isPrivate: Bool
     public var createdAt: Int64
     public var updatedAt: Int64
     public var isDeleted: Bool
@@ -17,15 +18,35 @@ public struct Area: Identifiable, Equatable, Hashable, Codable, Sendable {
         tagIds: [String] = [],
         createdAt: Int64,
         updatedAt: Int64,
-        isDeleted: Bool = false
+        isDeleted: Bool = false,
+        isPrivate: Bool = false
     ) {
         self.id = id
         self.title = title
         self.sortOrder = sortOrder
         self.tagIds = tagIds
+        self.isPrivate = isDeleted ? false : isPrivate
         self.createdAt = createdAt
         self.updatedAt = updatedAt
         self.isDeleted = isDeleted
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, title, sortOrder, tagIds, isPrivate, createdAt, updatedAt, isDeleted
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try c.decode(String.self, forKey: .id)
+        self.title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+        self.sortOrder = try c.decodeIfPresent(Double.self, forKey: .sortOrder) ?? 0
+        self.tagIds = try c.decodeIfPresent([String].self, forKey: .tagIds) ?? []
+        let deleted = try c.decodeIfPresent(Bool.self, forKey: .isDeleted) ?? false
+        let rawPriv = try c.decodeIfPresent(Bool.self, forKey: .isPrivate) ?? false
+        self.isPrivate = deleted ? false : rawPriv
+        self.createdAt = try c.decodeIfPresent(Int64.self, forKey: .createdAt) ?? 0
+        self.updatedAt = try c.decodeIfPresent(Int64.self, forKey: .updatedAt) ?? 0
+        self.isDeleted = deleted
     }
 }
 
@@ -44,6 +65,7 @@ public struct Project: Identifiable, Equatable, Hashable, Codable, Sendable {
     public var tagIds: [String]
     public var workspaceId: String?
     public var viewMode: String?
+    public var isPrivate: Bool
     public var totalTaskCount: Int
     public var completedTaskCount: Int
     public var inProgressTaskCount: Int
@@ -71,7 +93,8 @@ public struct Project: Identifiable, Equatable, Hashable, Codable, Sendable {
         createdAt: Int64,
         updatedAt: Int64,
         isDeleted: Bool = false,
-        inProgressTaskCount: Int = 0
+        inProgressTaskCount: Int = 0,
+        isPrivate: Bool = false
     ) {
         self.id = id
         self.areaId = areaId
@@ -87,6 +110,7 @@ public struct Project: Identifiable, Equatable, Hashable, Codable, Sendable {
         self.tagIds = tagIds
         self.workspaceId = workspaceId
         self.viewMode = viewMode
+        self.isPrivate = isDeleted ? false : isPrivate
         self.totalTaskCount = totalTaskCount
         self.completedTaskCount = completedTaskCount
         self.inProgressTaskCount = max(0, inProgressTaskCount)
@@ -97,7 +121,7 @@ public struct Project: Identifiable, Equatable, Hashable, Codable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case id, areaId, title, notes, status, scheduleState, whenDate, deadline, completedAt
-        case lastReviewedAt, sortOrder, tagIds, workspaceId, viewMode
+        case lastReviewedAt, sortOrder, tagIds, workspaceId, viewMode, isPrivate
         case totalTaskCount, completedTaskCount, inProgressTaskCount, createdAt, updatedAt, isDeleted
     }
 
@@ -117,12 +141,15 @@ public struct Project: Identifiable, Equatable, Hashable, Codable, Sendable {
         self.tagIds = try c.decodeIfPresent([String].self, forKey: .tagIds) ?? []
         self.workspaceId = try c.decodeIfPresent(String.self, forKey: .workspaceId)
         self.viewMode = try c.decodeIfPresent(String.self, forKey: .viewMode)
+        let deleted = try c.decodeIfPresent(Bool.self, forKey: .isDeleted) ?? false
+        let rawPriv = try c.decodeIfPresent(Bool.self, forKey: .isPrivate) ?? false
+        self.isPrivate = deleted ? false : rawPriv
         self.totalTaskCount = try c.decodeIfPresent(Int.self, forKey: .totalTaskCount) ?? 0
         self.completedTaskCount = try c.decodeIfPresent(Int.self, forKey: .completedTaskCount) ?? 0
         self.inProgressTaskCount = max(0, try c.decodeIfPresent(Int.self, forKey: .inProgressTaskCount) ?? 0)
         self.createdAt = try c.decodeIfPresent(Int64.self, forKey: .createdAt) ?? 0
         self.updatedAt = try c.decodeIfPresent(Int64.self, forKey: .updatedAt) ?? 0
-        self.isDeleted = try c.decodeIfPresent(Bool.self, forKey: .isDeleted) ?? false
+        self.isDeleted = deleted
     }
 
     public var progress: Double {
@@ -359,6 +386,7 @@ public struct TaskItem: Identifiable, Equatable, Hashable, Codable, Sendable {
     public var isPinned: Bool
     public var isMilestone: Bool
     public var isInProgress: Bool
+    public var isPrivate: Bool
     public var effortLevel: String?
     public var blockedByTaskIds: [String]
     public var workspaceId: String?
@@ -400,7 +428,8 @@ public struct TaskItem: Identifiable, Equatable, Hashable, Codable, Sendable {
         createdAt: Int64,
         updatedAt: Int64,
         isDeleted: Bool = false,
-        isInProgress: Bool = false
+        isInProgress: Bool = false,
+        isPrivate: Bool = false
     ) {
         self.id = id
         self.title = title
@@ -422,6 +451,7 @@ public struct TaskItem: Identifiable, Equatable, Hashable, Codable, Sendable {
         self.isPinned = isPinned
         self.isMilestone = isMilestone
         self.isInProgress = (status == .open && !isDeleted) ? isInProgress : false
+        self.isPrivate = isDeleted ? false : isPrivate
         self.effortLevel = effortLevel
         self.blockedByTaskIds = blockedByTaskIds
         self.workspaceId = workspaceId
@@ -437,7 +467,7 @@ public struct TaskItem: Identifiable, Equatable, Hashable, Codable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case id, title, notes, status, scheduleState, whenDate, deadline, reminderTime
         case scheduledStartMinutes, durationMinutes, actualMinutes, completedAt, projectId, headingId, areaId
-        case recurrenceRule, sortOrder, isPinned, isMilestone, isInProgress, effortLevel, blockedByTaskIds, workspaceId, assigneeId
+        case recurrenceRule, sortOrder, isPinned, isMilestone, isInProgress, isPrivate, effortLevel, blockedByTaskIds, workspaceId, assigneeId
         case checklistItems, tags, attachments, createdAt, updatedAt, isDeleted
     }
 
@@ -466,6 +496,8 @@ public struct TaskItem: Identifiable, Equatable, Hashable, Codable, Sendable {
         self.isMilestone = try c.decodeIfPresent(Bool.self, forKey: .isMilestone) ?? false
         let rawInProgress = try c.decodeIfPresent(Bool.self, forKey: .isInProgress) ?? false
         self.isInProgress = (decodedStatus == .open && !decodedIsDeleted) ? rawInProgress : false
+        let rawPrivate = try c.decodeIfPresent(Bool.self, forKey: .isPrivate) ?? false
+        self.isPrivate = decodedIsDeleted ? false : rawPrivate
         self.effortLevel = try c.decodeIfPresent(String.self, forKey: .effortLevel)
         self.blockedByTaskIds = try c.decodeIfPresent([String].self, forKey: .blockedByTaskIds) ?? []
         self.workspaceId = try c.decodeIfPresent(String.self, forKey: .workspaceId)
@@ -568,6 +600,52 @@ public struct TaskItem: Identifiable, Equatable, Hashable, Codable, Sendable {
             return "\(h)h"
         }
         return "\(h)h \(m)m"
+    }
+
+    /// Formats minutes strictly in hours and minutes (`10h`, `9h 45m`, `45m`, `0m`) without converting `> 8h` into days (`1d 2h`).
+    public static func formatHoursMinutes(_ minutes: Int) -> String {
+        let clamped = max(0, minutes)
+        if clamped < 60 {
+            return "\(clamped)m"
+        }
+        let h = clamped / 60
+        let m = clamped % 60
+        if m == 0 {
+            return "\(h)h"
+        }
+        return "\(h)h \(m)m"
+    }
+
+    public static func isEffectivelyPrivate(
+        task: TaskItem,
+        projectsById: [String: Project],
+        areasById: [String: Area]
+    ) -> Bool {
+        if task.isPrivate { return true }
+        if let pid = task.projectId, let proj = projectsById[pid] {
+            if proj.isPrivate { return true }
+            if let aid = proj.areaId, areasById[aid]?.isPrivate == true {
+                return true
+            }
+        }
+        if let aid = task.areaId, areasById[aid]?.isPrivate == true {
+            return true
+        }
+        return false
+    }
+
+    public static func filterWorkCapacityTasks(
+        _ tasks: [TaskItem],
+        projectsById: [String: Project],
+        areasById: [String: Area]
+    ) -> [TaskItem] {
+        guard !tasks.isEmpty else { return tasks }
+        let hasPrivateContainer = projectsById.values.contains(where: \.isPrivate)
+            || areasById.values.contains(where: \.isPrivate)
+        if !hasPrivateContainer && !tasks.contains(where: \.isPrivate) {
+            return tasks
+        }
+        return tasks.filter { !isEffectivelyPrivate(task: $0, projectsById: projectsById, areasById: areasById) }
     }
 
     public static func parseCustomDurationMinutes(_ rawInput: String) -> Int? {
@@ -1935,8 +2013,11 @@ public struct AppPreferences: Codable, Equatable, Sendable {
     public var areaViewModes: [String: String]
     public var workdayStartMinutes: Int
     public var workdayEndMinutes: Int
+    public var weekendWorkMinutes: Int
     public var themeMode: String
     public var dockBadgeMode: String
+    public var desktopWidgetVisible: Bool
+    public var desktopWidgetPinnedOnTop: Bool
 
     public init(
         localOnlyDbMode: Bool = false,
@@ -1959,8 +2040,11 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         areaViewModes: [String: String] = [:],
         workdayStartMinutes: Int = TodayCapacityCalculator.defaultWorkdayStartMinutes,
         workdayEndMinutes: Int = TodayCapacityCalculator.defaultWorkdayEndMinutes,
+        weekendWorkMinutes: Int = TodayCapacityCalculator.defaultWeekendWorkMinutes,
         themeMode: String = "system",
-        dockBadgeMode: String = MacDockBadgeMode.today.rawValue
+        dockBadgeMode: String = MacDockBadgeMode.today.rawValue,
+        desktopWidgetVisible: Bool = false,
+        desktopWidgetPinnedOnTop: Bool = false
     ) {
         self.localOnlyDbMode = localOnlyDbMode
         self.sidebarVisible = sidebarVisible
@@ -1986,8 +2070,11 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         )
         self.workdayStartMinutes = normalizedBounds.startMinutes
         self.workdayEndMinutes = normalizedBounds.endMinutes
+        self.weekendWorkMinutes = TodayCapacityCalculator.normalizeWeekendWorkMinutes(weekendWorkMinutes)
         self.themeMode = themeMode
         self.dockBadgeMode = MacDockBadgeMode.normalized(dockBadgeMode).rawValue
+        self.desktopWidgetVisible = desktopWidgetVisible
+        self.desktopWidgetPinnedOnTop = desktopWidgetPinnedOnTop
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -1996,7 +2083,8 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         case biometricLockEnabled, autoUpdateCheckEnabled, includeBetaUpdates
         case hideSampleSetupBanner, menuBarSelectedProjectId
         case tagSortMode, viewSortMode, savedPerspectives
-        case areaViewModes, workdayStartMinutes, workdayEndMinutes, themeMode, dockBadgeMode
+        case areaViewModes, workdayStartMinutes, workdayEndMinutes, weekendWorkMinutes, themeMode, dockBadgeMode
+        case desktopWidgetVisible, desktopWidgetPinnedOnTop
     }
 
     public init(from decoder: Decoder) throws {
@@ -2024,9 +2112,13 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         let normalizedBounds = TodayCapacityCalculator.normalizeWorkdayBounds(startMinutes: rawStart, endMinutes: rawEnd)
         self.workdayStartMinutes = normalizedBounds.startMinutes
         self.workdayEndMinutes = normalizedBounds.endMinutes
+        let rawWeekend = try c.decodeIfPresent(Int.self, forKey: .weekendWorkMinutes) ?? TodayCapacityCalculator.defaultWeekendWorkMinutes
+        self.weekendWorkMinutes = TodayCapacityCalculator.normalizeWeekendWorkMinutes(rawWeekend)
         self.themeMode = try c.decodeIfPresent(String.self, forKey: .themeMode) ?? "system"
         let rawDockBadge = try c.decodeIfPresent(String.self, forKey: .dockBadgeMode)
         self.dockBadgeMode = MacDockBadgeMode.normalized(rawDockBadge).rawValue
+        self.desktopWidgetVisible = try c.decodeIfPresent(Bool.self, forKey: .desktopWidgetVisible) ?? false
+        self.desktopWidgetPinnedOnTop = try c.decodeIfPresent(Bool.self, forKey: .desktopWidgetPinnedOnTop) ?? false
     }
 
     private static let storageKey = "thingsbook_macos_preferences_v1"
@@ -3473,6 +3565,36 @@ public struct DayWorkloadSummary: Equatable, Hashable, Sendable, Identifiable {
 public enum TodayCapacityCalculator {
     public static let defaultWorkdayStartMinutes: Int = 540
     public static let defaultWorkdayEndMinutes: Int = 1020
+    public static let weekendWorkSameAsWorkday: Int = -1
+    public static let weekendWorkOff: Int = 0
+    public static let defaultWeekendWorkMinutes: Int = weekendWorkOff
+    public static let weekendWorkOptionsMinutes: [Int] = [weekendWorkOff, 120, 240, 360, weekendWorkSameAsWorkday]
+
+    public static func normalizeWeekendWorkMinutes(_ rawMinutes: Int) -> Int {
+        if rawMinutes < 0 { return weekendWorkSameAsWorkday }
+        if rawMinutes == 0 { return weekendWorkOff }
+        return min(24 * 60, max(30, rawMinutes))
+    }
+
+    public static func isWeekendEpochDay(_ epochDay: Int) -> Bool {
+        let shifted = epochDay + 3
+        let dowZeroMonday = ((shifted % 7) + 7) % 7
+        return dowZeroMonday >= 5
+    }
+
+    public static func effectiveDayWorkMinutes(
+        epochDay: Int,
+        weekdayTotalMinutes: Int,
+        weekendWorkMinutes: Int = weekendWorkSameAsWorkday
+    ) -> Int {
+        if !isWeekendEpochDay(epochDay) || weekendWorkMinutes < 0 {
+            return weekdayTotalMinutes
+        }
+        if weekendWorkMinutes == 0 {
+            return 0
+        }
+        return max(0, min(weekdayTotalMinutes, weekendWorkMinutes))
+    }
 
     public static func normalizeWorkdayBounds(
         startMinutes: Int,
@@ -3487,38 +3609,91 @@ public enum TodayCapacityCalculator {
         rawTaskMinutes: Int,
         startEpochDay: Int,
         deadlineEpochDay: Int?,
-        dailyUnitMinutes: Int
+        dailyUnitMinutes: Int,
+        weekendWorkMinutes: Int = weekendWorkSameAsWorkday
     ) -> [(epochDay: Int, minutes: Int)] {
         let unit = max(60, dailyUnitMinutes)
         if rawTaskMinutes <= 0 {
             return []
         }
-        if rawTaskMinutes <= unit {
+        if weekendWorkMinutes < 0 {
+            if rawTaskMinutes <= unit {
+                return [(epochDay: startEpochDay, minutes: rawTaskMinutes)]
+            }
+            let neededDays = (rawTaskMinutes + unit - 1) / unit
+            if let dl = deadlineEpochDay, dl <= startEpochDay {
+                return [(epochDay: startEpochDay, minutes: rawTaskMinutes)]
+            } else if let dl = deadlineEpochDay, (dl - startEpochDay + 1) < neededDays {
+                let availableDays = max(1, dl - startEpochDay + 1)
+                let base = rawTaskMinutes / availableDays
+                let rem = rawTaskMinutes % availableDays
+                return (0..<availableDays).compactMap { i in
+                    let mins = base + (i < rem ? 1 : 0)
+                    return mins > 0 ? (epochDay: startEpochDay + i, minutes: mins) : nil
+                }
+            } else {
+                var result: [(epochDay: Int, minutes: Int)] = []
+                var remaining = rawTaskMinutes
+                var dayOffset = 0
+                while remaining > 0 {
+                    let slice = min(remaining, unit)
+                    result.append((epochDay: startEpochDay + dayOffset, minutes: slice))
+                    remaining -= slice
+                    dayOffset += 1
+                }
+                return result
+            }
+        }
+
+        func daySliceCap(_ day: Int) -> Int {
+            if !isWeekendEpochDay(day) { return unit }
+            if weekendWorkMinutes == 0 { return 0 }
+            return min(unit, weekendWorkMinutes)
+        }
+
+        let startCap = daySliceCap(startEpochDay)
+        if rawTaskMinutes <= unit && (startCap >= rawTaskMinutes || isWeekendEpochDay(startEpochDay)) {
             return [(epochDay: startEpochDay, minutes: rawTaskMinutes)]
         }
-        let neededDays = (rawTaskMinutes + unit - 1) / unit
         if let dl = deadlineEpochDay, dl <= startEpochDay {
             return [(epochDay: startEpochDay, minutes: rawTaskMinutes)]
-        } else if let dl = deadlineEpochDay, (dl - startEpochDay + 1) < neededDays {
-            let availableDays = max(1, dl - startEpochDay + 1)
-            let base = rawTaskMinutes / availableDays
-            let rem = rawTaskMinutes % availableDays
-            return (0..<availableDays).compactMap { i in
-                let mins = base + (i < rem ? 1 : 0)
-                return mins > 0 ? (epochDay: startEpochDay + i, minutes: mins) : nil
-            }
-        } else {
-            var result: [(epochDay: Int, minutes: Int)] = []
-            var remaining = rawTaskMinutes
-            var dayOffset = 0
-            while remaining > 0 {
-                let slice = min(remaining, unit)
-                result.append((epochDay: startEpochDay + dayOffset, minutes: slice))
-                remaining -= slice
-                dayOffset += 1
-            }
-            return result
         }
+        if let dl = deadlineEpochDay {
+            let spanCount = min(366, max(1, dl - startEpochDay + 1))
+            let allSpanDays = (0..<spanCount).map { startEpochDay + $0 }
+            let workDays = allSpanDays.filter { daySliceCap($0) > 0 }
+            let activeDays = workDays.isEmpty ? allSpanDays : workDays
+            let totalCap = activeDays.reduce(0) { $0 + daySliceCap($1) }
+            if rawTaskMinutes > totalCap {
+                let count = max(1, activeDays.count)
+                let base = rawTaskMinutes / count
+                let rem = rawTaskMinutes % count
+                return activeDays.enumerated().compactMap { idx, day in
+                    let mins = base + (idx < rem ? 1 : 0)
+                    return mins > 0 ? (epochDay: day, minutes: mins) : nil
+                }
+            }
+        }
+
+        var result: [(epochDay: Int, minutes: Int)] = []
+        var remaining = rawTaskMinutes
+        var dayOffset = 0
+        var safetySteps = 0
+        while remaining > 0 && safetySteps < 400 {
+            let day = startEpochDay + dayOffset
+            let cap = daySliceCap(day)
+            if cap > 0 {
+                let slice = min(remaining, cap)
+                result.append((epochDay: day, minutes: slice))
+                remaining -= slice
+            }
+            dayOffset += 1
+            safetySteps += 1
+        }
+        if remaining > 0 {
+            result.append((epochDay: startEpochDay, minutes: remaining))
+        }
+        return result
     }
 
     public static func computeBreakdown(
@@ -3528,15 +3703,19 @@ public enum TodayCapacityCalculator {
         dayEndMillis: Int64,
         workdayStartMinutes: Int = defaultWorkdayStartMinutes,
         workdayEndMinutes: Int = defaultWorkdayEndMinutes,
-        calendar: Calendar = .current
+        calendar: Calendar = .current,
+        weekendWorkMinutes: Int = weekendWorkSameAsWorkday
     ) -> (plannedMinutes: Int, busyMinutes: Int, freeMinutes: Int, totalWorkdayMinutes: Int) {
         let (normStart, normEnd) = normalizeWorkdayBounds(
             startMinutes: workdayStartMinutes,
             endMinutes: workdayEndMinutes
         )
+        let targetDayEpoch = DateEpochConverter.epochDay(forMillis: dayStartMillis, calendar: calendar)
+        let weekdayMinutes = max(60, normEnd - normStart)
 
         let isLegacyPreSlicedDefaultWindow = (workdayStartMinutes == defaultWorkdayStartMinutes
             && workdayEndMinutes == defaultWorkdayEndMinutes
+            && weekendWorkMinutes < 0
             && dayEndMillis > dayStartMillis
             && (dayEndMillis - dayStartMillis) < 20 * 3_600_000)
 
@@ -3549,16 +3728,18 @@ public enum TodayCapacityCalculator {
             windowEndMs = dayEndMillis
             totalWorkdayMinutes = max(0, Int((dayEndMillis - dayStartMillis) / 60_000))
         } else {
+            let dayTargetMins = effectiveDayWorkMinutes(
+                epochDay: targetDayEpoch,
+                weekdayTotalMinutes: weekdayMinutes,
+                weekendWorkMinutes: weekendWorkMinutes
+            )
             windowStartMs = dayStartMillis + Int64(normStart) * 60_000
-            let rawEndMs = dayStartMillis + Int64(normEnd) * 60_000
+            let rawEndMs = dayStartMillis + Int64(normStart + dayTargetMins) * 60_000
             windowEndMs = dayEndMillis > windowStartMs ? min(dayEndMillis, rawEndMs) : rawEndMs
             totalWorkdayMinutes = max(0, min(24 * 60, Int((windowEndMs - windowStartMs) / 60_000)))
         }
 
-        let unit = totalWorkdayMinutes > 0
-            ? max(60, min(TaskItem.MINUTES_PER_WORKDAY, totalWorkdayMinutes))
-            : TaskItem.MINUTES_PER_WORKDAY
-        let targetDayEpoch = DateEpochConverter.epochDay(forMillis: dayStartMillis, calendar: calendar)
+        let unit = max(60, min(TaskItem.MINUTES_PER_WORKDAY, isLegacyPreSlicedDefaultWindow && totalWorkdayMinutes > 0 ? totalWorkdayMinutes : weekdayMinutes))
 
         let plannedMinutes = tasks.reduce(0) { acc, task in
             guard !task.isDeleted, task.status == .open else { return acc }
@@ -3571,13 +3752,14 @@ public enum TodayCapacityCalculator {
                 rawDur = 0
             }
             guard rawDur > 0 else { return acc }
-            if rawDur > unit {
+            if rawDur > unit || (weekendWorkMinutes >= 0 && isWeekendEpochDay(targetDayEpoch) && rawDur > totalWorkdayMinutes) {
                 let dlEpoch = task.deadline.map { DateEpochConverter.epochDay(forMillis: $0, calendar: calendar) }
                 let slices = allocateTaskWorkloadMinutesByEpochDay(
                     rawTaskMinutes: rawDur,
                     startEpochDay: targetDayEpoch,
                     deadlineEpochDay: dlEpoch,
-                    dailyUnitMinutes: unit
+                    dailyUnitMinutes: unit,
+                    weekendWorkMinutes: weekendWorkMinutes
                 )
                 let daySlice = slices.first(where: { $0.epochDay == targetDayEpoch })?.minutes ?? 0
                 return acc + daySlice
@@ -3626,7 +3808,8 @@ public enum TodayCapacityCalculator {
         dayEndMillis: Int64 = 0,
         workdayStartMinutes: Int = defaultWorkdayStartMinutes,
         workdayEndMinutes: Int = defaultWorkdayEndMinutes,
-        calendar: Calendar = .current
+        calendar: Calendar = .current,
+        weekendWorkMinutes: Int = weekendWorkSameAsWorkday
     ) -> (plannedMinutes: Int, freeMinutes: Int) {
         let breakdown = computeBreakdown(
             tasks: tasks,
@@ -3635,7 +3818,8 @@ public enum TodayCapacityCalculator {
             dayEndMillis: dayEndMillis,
             workdayStartMinutes: workdayStartMinutes,
             workdayEndMinutes: workdayEndMinutes,
-            calendar: calendar
+            calendar: calendar,
+            weekendWorkMinutes: weekendWorkMinutes
         )
         return (plannedMinutes: breakdown.plannedMinutes, freeMinutes: breakdown.freeMinutes)
     }
@@ -3648,7 +3832,8 @@ public enum TodayCapacityCalculator {
         daysCount: Int = 7,
         workdayStartMinutes: Int = defaultWorkdayStartMinutes,
         workdayEndMinutes: Int = defaultWorkdayEndMinutes,
-        calendar: Calendar = .current
+        calendar: Calendar = .current,
+        weekendWorkMinutes: Int = weekendWorkSameAsWorkday
     ) -> [DayWorkloadSummary] {
         let safeDays = min(366, max(1, daysCount))
         let (normStart, normEnd) = normalizeWorkdayBounds(
@@ -3656,9 +3841,7 @@ public enum TodayCapacityCalculator {
             endMinutes: workdayEndMinutes
         )
         let configuredWorkdayMinutes = max(60, normEnd - normStart)
-        let dailyUnitMinutes = configuredWorkdayMinutes > 0
-            ? max(60, min(TaskItem.MINUTES_PER_WORKDAY, configuredWorkdayMinutes))
-            : TaskItem.MINUTES_PER_WORKDAY
+        let dailyUnitMinutes = max(60, min(TaskItem.MINUTES_PER_WORKDAY, configuredWorkdayMinutes))
         let todayEpochDay = DateEpochConverter.epochDay(forMillis: todayMillis, calendar: calendar)
         let endEpochDay = todayEpochDay + safeDays
 
@@ -3702,7 +3885,8 @@ public enum TodayCapacityCalculator {
                     rawTaskMinutes: rawDur,
                     startEpochDay: startDay,
                     deadlineEpochDay: dlEpoch,
-                    dailyUnitMinutes: dailyUnitMinutes
+                    dailyUnitMinutes: dailyUnitMinutes,
+                    weekendWorkMinutes: weekendWorkMinutes
                 )
                 for slice in slices where slice.epochDay >= todayEpochDay && slice.epochDay < endEpochDay {
                     plannedMinutesByDay[slice.epochDay, default: 0] += slice.minutes
@@ -3732,25 +3916,27 @@ public enum TodayCapacityCalculator {
                 dayEndMillis: dayEndMs,
                 workdayStartMinutes: normStart,
                 workdayEndMinutes: normEnd,
-                calendar: calendar
+                calendar: calendar,
+                weekendWorkMinutes: weekendWorkMinutes
             )
+            let dayWorkCapacity = breakdown.totalWorkdayMinutes
             let planned = plannedMinutesByDay[dayEpoch] ?? 0
             let busy = breakdown.busyMinutes
-            let free = max(0, configuredWorkdayMinutes - busy - planned)
+            let free = max(0, dayWorkCapacity - busy - planned)
             return DayWorkloadSummary(
                 epochDay: dayEpoch,
                 dayStartMillis: dayStartMs,
                 plannedTaskMinutes: planned,
                 busyCalendarMinutes: busy,
                 freeWorkdayMinutes: free,
-                totalWorkdayMinutes: configuredWorkdayMinutes,
+                totalWorkdayMinutes: dayWorkCapacity,
                 taskCount: taskCountByDay[dayEpoch] ?? 0
             )
         }
     }
 
     public static func formatMinutes(_ minutes: Int) -> String {
-        TaskItem.formatCompactDuration(minutes)
+        TaskItem.formatHoursMinutes(minutes)
     }
 }
 

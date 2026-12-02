@@ -409,12 +409,12 @@ final class ThingsbookCoreTests: XCTestCase {
     // MARK: - 7. v2.0.0-beta.11 AppUpdateService Beta Channel, Stable Isolation & Version Bump
 
     func testAppUpdateServiceSemanticVersioningAndBetaIsolationV181() {
-        XCTAssertEqual(AppUpdateService.currentVersion, "3.6.0")
-        XCTAssertEqual(AppUpdateService.displayVersion, "3.6.0")
-        XCTAssertEqual(AppUpdateService.currentBuildNumber, 136)
+        XCTAssertEqual(AppUpdateService.currentVersion, "3.7.0")
+        XCTAssertEqual(AppUpdateService.displayVersion, "3.7.0")
+        XCTAssertEqual(AppUpdateService.currentBuildNumber, 137)
         XCTAssertFalse(AppUpdateService.currentVersionIsPrerelease)
-        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.6.0", current: "3.5.0"))
-        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.6.0", current: "3.4.1"))
+        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.7.0", current: "3.6.0"))
+        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.7.0", current: "3.5.0"))
         XCTAssertFalse(AppUpdateService.resolveEffectiveIncludeBeta(requested: false))
         XCTAssertTrue(AppUpdateService.resolveEffectiveIncludeBeta(requested: true))
         XCTAssertFalse(AppUpdateService.isSemanticNewer(remote: "3.0.0-beta.19", current: "2.5.0", includeBeta: false))
@@ -7788,6 +7788,177 @@ final class ThingsbookCoreTests: XCTestCase {
             XCTAssertNotEqual(ThingsStrings.shared.text("macos_action_share", lang: lang), "macos_action_share")
             XCTAssertNotEqual(ThingsStrings.shared.text("macos_action_print", lang: lang), "macos_action_print")
             XCTAssertNotEqual(ThingsStrings.shared.text("macos_action_quicklook", lang: lang), "macos_action_quicklook")
+        }
+    }
+
+    // MARK: - v3.7.0 Hours Capacity, Weekend Work, Synced Private Items & Group 6 (AppIntents + Widgets)
+
+    func testV370HoursCapacityWeekendPrivateSyncAndGroup6Contracts() throws {
+        // 1. Strict hours & minutes capacity formatting (never "1d 2h" for 10h)
+        XCTAssertEqual(TaskItem.formatHoursMinutes(0), "0m")
+        XCTAssertEqual(TaskItem.formatHoursMinutes(45), "45m")
+        XCTAssertEqual(TaskItem.formatHoursMinutes(585), "9h 45m")
+        XCTAssertEqual(TaskItem.formatHoursMinutes(600), "10h")
+        XCTAssertEqual(TodayCapacityCalculator.formatMinutes(600), "10h")
+        // Multi-day roadmap task compact pill still keeps day notation >8h
+        XCTAssertEqual(TaskItem.formatCompactDuration(720), "1d 4h")
+
+        // 2. Weekend capacity math & multi-day rollover (2026-12-04 = Friday = 20791, Sat = 20792, Sun = 20793, Mon = 20794)
+        let fridayEpoch = 20791
+        let saturdayEpoch = 20792
+        let sundayEpoch = 20793
+        let mondayEpoch = 20794
+        XCTAssertFalse(TodayCapacityCalculator.isWeekendEpochDay(fridayEpoch))
+        XCTAssertTrue(TodayCapacityCalculator.isWeekendEpochDay(saturdayEpoch))
+        XCTAssertTrue(TodayCapacityCalculator.isWeekendEpochDay(sundayEpoch))
+        XCTAssertFalse(TodayCapacityCalculator.isWeekendEpochDay(mondayEpoch))
+
+        XCTAssertEqual(
+            TodayCapacityCalculator.effectiveDayWorkMinutes(
+                epochDay: saturdayEpoch,
+                weekdayTotalMinutes: 600,
+                weekendWorkMinutes: TodayCapacityCalculator.weekendWorkOff
+            ),
+            0
+        )
+        XCTAssertEqual(
+            TodayCapacityCalculator.effectiveDayWorkMinutes(
+                epochDay: saturdayEpoch,
+                weekdayTotalMinutes: 600,
+                weekendWorkMinutes: 120
+            ),
+            120
+        )
+
+        let rolledSlices = TodayCapacityCalculator.allocateTaskWorkloadMinutesByEpochDay(
+            rawTaskMinutes: 720,
+            startEpochDay: fridayEpoch,
+            deadlineEpochDay: nil,
+            dailyUnitMinutes: 480,
+            weekendWorkMinutes: TodayCapacityCalculator.weekendWorkOff
+        )
+        XCTAssertEqual(rolledSlices.map(\.epochDay), [fridayEpoch, mondayEpoch])
+        XCTAssertEqual(rolledSlices.map(\.minutes), [480, 240])
+
+        // 3. Private task / project / area inheritance & exclusion from work capacity
+        let privArea = Area(id: "area-priv", title: "Private", isPrivate: true)
+        let workArea = Area(id: "area-work", title: "Work", isPrivate: false)
+        let projInPrivArea = Project(id: "proj-in-priv-area", areaId: "area-work", title: "Public Proj")
+        let inheritedProj = Project(id: "proj-inherited", areaId: "area-priv", title: "Home")
+        let explicitPrivProj = Project(id: "proj-priv", areaId: "area-work", title: "Secret", isPrivate: true)
+
+        let areasById = [privArea.id: privArea, workArea.id: workArea]
+        let projectsById = [
+            projInPrivArea.id: projInPrivArea,
+            inheritedProj.id: inheritedProj,
+            explicitPrivProj.id: explicitPrivProj
+        ]
+
+        let workTask = TaskItem(id: "t-work", title: "Ship v3.7", projectId: projInPrivArea.id, durationMinutes: 120)
+        let directPrivTask = TaskItem(id: "t-priv", title: "Dentist", projectId: projInPrivArea.id, durationMinutes: 60, isPrivate: true)
+        let taskInPrivProj = TaskItem(id: "t-in-priv-proj", title: "Tax docs", projectId: explicitPrivProj.id, durationMinutes: 90)
+        let taskInPrivAreaProj = TaskItem(id: "t-in-priv-area", title: "Groceries", projectId: inheritedProj.id, durationMinutes: 45)
+
+        let filtered = TaskItem.filterWorkCapacityTasks(
+            [workTask, directPrivTask, taskInPrivProj, taskInPrivAreaProj],
+            projectsById: projectsById,
+            areasById: areasById
+        )
+        XCTAssertEqual(filtered.map(\.id), ["t-work"])
+
+        // 4. SQLite persistence & .tbbackup v1 round-trip of isPrivate + weekendWorkMinutes
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("tb-v370-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        let dbPath = tempDir.appendingPathComponent("thingsbook.sqlite").path
+        let db = try ThingsSQLiteDatabase(path: dbPath)
+        try db.upsertArea(privArea)
+        try db.upsertProject(explicitPrivProj)
+        try db.upsertTask(directPrivTask)
+
+        XCTAssertEqual(try db.fetchAreas().first(where: { $0.id == privArea.id })?.isPrivate, true)
+        XCTAssertEqual(try db.fetchActiveProjects().first(where: { $0.id == explicitPrivProj.id })?.isPrivate, true)
+        XCTAssertEqual(try db.fetchAllOpenTasks().first(where: { $0.id == directPrivTask.id })?.isPrivate, true)
+
+        // Legacy remote sync omitting isPrivate must preserve local isPrivate = true
+        let legacyAreaDelta = RemoteSyncedAreaDelta(
+            area: Area(id: privArea.id, title: "Private Renamed", isPrivate: false, updatedAt: privArea.updatedAt + 5_000),
+            isDeleted: false,
+            omittedPrivate: true
+        )
+        let legacyProjDelta = RemoteSyncedProjectDelta(
+            project: Project(id: explicitPrivProj.id, areaId: "area-work", title: "Secret Renamed", isPrivate: false, updatedAt: explicitPrivProj.updatedAt + 5_000),
+            isDeleted: false,
+            omittedPrivate: true
+        )
+        let legacyTaskDelta = RemoteSyncedTaskDelta(
+            task: TaskItem(id: directPrivTask.id, title: "Dentist Renamed", projectId: projInPrivArea.id, isPrivate: false, updatedAt: directPrivTask.updatedAt + 5_000),
+            omittedPrivate: true
+        )
+        try db.applyRemoteDeltas(areas: [legacyAreaDelta], projects: [legacyProjDelta], tasks: [legacyTaskDelta])
+        XCTAssertEqual(try db.fetchAreas().first(where: { $0.id == privArea.id })?.isPrivate, true)
+        XCTAssertEqual(try db.fetchActiveProjects().first(where: { $0.id == explicitPrivProj.id })?.isPrivate, true)
+        XCTAssertEqual(try db.fetchAllOpenTasks().first(where: { $0.id == directPrivTask.id })?.isPrivate, true)
+
+        var prefs = AppPreferences()
+        XCTAssertEqual(prefs.weekendWorkMinutes, TodayCapacityCalculator.weekendWorkOff)
+        prefs.weekendWorkMinutes = 120
+        let exported = try db.exportBackupPayload(preferences: prefs, appVersionName: "3.7.0")
+        let encoded = try ThingsBackupCodec.encodeBackup(
+            payload: exported,
+            password: nil,
+            appVersionName: "3.7.0",
+            appVersionCode: 137
+        )
+        let decoded = try ThingsBackupCodec.decodeBackup(rawBytes: encoded, password: nil)
+        XCTAssertEqual(decoded.preferences.weekendWorkMinutes, 120)
+        XCTAssertEqual(decoded.areas.first(where: { $0.id == privArea.id })?.isPrivate, true)
+        XCTAssertEqual(decoded.projects.first(where: { $0.id == explicitPrivProj.id })?.isPrivate, true)
+        XCTAssertEqual(decoded.tasks.first(where: { $0.id == directPrivTask.id })?.isPrivate, true)
+
+        // 5. Group 6 source contracts (AppIntents + WidgetKit + Desktop Widget Panel) & 5-language localization
+        let testFileURL = URL(fileURLWithPath: #filePath)
+        let macosRoot = testFileURL
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+
+        let intentsSource = try String(
+            contentsOf: macosRoot.appendingPathComponent("Sources/ThingsbookMac/Intents/ThingsbookAppIntents.swift"),
+            encoding: .utf8
+        )
+        let desktopWidgetSource = try String(
+            contentsOf: macosRoot.appendingPathComponent("Sources/ThingsbookMac/Views/MacDesktopWidgetPanel.swift"),
+            encoding: .utf8
+        )
+        let widgetKitSource = try String(
+            contentsOf: macosRoot.appendingPathComponent("Sources/ThingsbookWidgets/ThingsbookWidgets.swift"),
+            encoding: .utf8
+        )
+        XCTAssertTrue(intentsSource.contains("struct CreateThingsbookTodoIntent: AppIntent"))
+        XCTAssertTrue(intentsSource.contains("struct GetTodayTodosIntent: AppIntent"))
+        XCTAssertTrue(intentsSource.contains("struct CompleteThingsbookTodoIntent: AppIntent"))
+        XCTAssertTrue(intentsSource.contains("struct ThingsbookAppShortcutsProvider: AppShortcutsProvider"))
+        XCTAssertTrue(desktopWidgetSource.contains("public final class MacDesktopWidgetController"))
+        XCTAssertTrue(widgetKitSource.contains("struct ThingsbookWidgetsBundle: WidgetBundle"))
+        XCTAssertTrue(widgetKitSource.contains("struct CompleteWidgetTodoIntent: AppIntent"))
+
+        for lang in [AppLanguage.en, .de, .fr, .it, .es] {
+            for key in [
+                "v37_weekend_capacity_label",
+                "v37_weekend_off_mon_fri",
+                "v37_weekend_same_as_workday",
+                "v37_weekend_rest_badge",
+                "v37_private_badge",
+                "v37_mark_private",
+                "v37_clear_private",
+                "v37_private_exclude_desc",
+                "v37_private_areas_label",
+                "macos_desktop_widget_toggle",
+                "macos_shortcuts_siri_note"
+            ] {
+                XCTAssertNotEqual(ThingsStrings.shared.text(key, lang: lang), key)
+            }
         }
     }
 }

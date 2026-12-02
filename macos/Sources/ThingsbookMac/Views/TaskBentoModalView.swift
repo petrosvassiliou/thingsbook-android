@@ -35,6 +35,7 @@ public struct TaskBentoModalView: View {
     @State private var isHoveringInProgress = false
     @State private var isHoveringMilestone = false
     @State private var isHoveringPin = false
+    @State private var isHoveringPrivate = false
     @State private var isHoveringMic = false
     @State private var isHoveringMagic = false
     @State private var isHoveringAttachBar = false
@@ -404,6 +405,46 @@ public struct TaskBentoModalView: View {
                 }
             }
             .thingsTooltip(store.tr(current.isPinned ? "v25_unpin_task" : "v25_pin_task"))
+
+            // Private Flag Button (synced across devices; excludes from workday capacity)
+            Button {
+                commitDraftEditsIfNeeded()
+                let fresh = latestTask
+                store.setTasksPrivate([fresh.id], isPrivate: !fresh.isPrivate)
+            } label: {
+                Image(systemName: current.isPrivate ? "lock.fill" : "lock")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(
+                        current.isPrivate
+                            ? ThingsMacPalette.accentBlue
+                            : (isHoveringPrivate ? ThingsMacPalette.accentBlue : .secondary)
+                    )
+                    .frame(width: 28, height: 28)
+                    .background(
+                        RoundedRectangle(cornerRadius: 7.5, style: .continuous)
+                            .fill(
+                                current.isPrivate
+                                    ? ThingsMacPalette.accentBlue.opacity(isHoveringPrivate ? 0.20 : 0.14)
+                                    : (isHoveringPrivate ? ThingsMacPalette.accentBlue.opacity(0.08) : ThingsMacPalette.subtleContainer)
+                            )
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 7.5, style: .continuous)
+                            .strokeBorder(
+                                current.isPrivate
+                                    ? ThingsMacPalette.accentBlue.opacity(isHoveringPrivate ? 0.48 : 0.32)
+                                    : (isHoveringPrivate ? ThingsMacPalette.accentBlue.opacity(0.36) : Color.primary.opacity(0.08)),
+                                lineWidth: 0.8
+                            )
+                    )
+            }
+            .buttonStyle(.plain)
+            .onHover { hovering in
+                withAnimation(.easeOut(duration: 0.12)) {
+                    isHoveringPrivate = hovering
+                }
+            }
+            .thingsTooltip(store.tr(current.isPrivate ? "v37_clear_private" : "v37_mark_private"))
 
             // Live Voice Dictation Button
             Button {

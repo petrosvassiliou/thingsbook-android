@@ -7841,11 +7841,11 @@ final class ThingsbookCoreTests: XCTestCase {
         XCTAssertEqual(rolledSlices.map(\.minutes), [480, 240])
 
         // 3. Private task / project / area inheritance & exclusion from work capacity
-        let privArea = Area(id: "area-priv", title: "Private", isPrivate: true)
-        let workArea = Area(id: "area-work", title: "Work", isPrivate: false)
-        let projInPrivArea = Project(id: "proj-in-priv-area", areaId: "area-work", title: "Public Proj")
-        let inheritedProj = Project(id: "proj-inherited", areaId: "area-priv", title: "Home")
-        let explicitPrivProj = Project(id: "proj-priv", areaId: "area-work", title: "Secret", isPrivate: true)
+        let privArea = Area(id: "area-priv", title: "Private", sortOrder: 1.0, createdAt: 1000, updatedAt: 1000, isPrivate: true)
+        let workArea = Area(id: "area-work", title: "Work", sortOrder: 2.0, createdAt: 1000, updatedAt: 1000, isPrivate: false)
+        let projInPrivArea = Project(id: "proj-in-priv-area", areaId: "area-work", title: "Public Proj", createdAt: 1000, updatedAt: 1000)
+        let inheritedProj = Project(id: "proj-inherited", areaId: "area-priv", title: "Home", createdAt: 1000, updatedAt: 1000)
+        let explicitPrivProj = Project(id: "proj-priv", areaId: "area-work", title: "Secret", createdAt: 1000, updatedAt: 1000, isPrivate: true)
 
         let areasById = [privArea.id: privArea, workArea.id: workArea]
         let projectsById = [
@@ -7854,10 +7854,10 @@ final class ThingsbookCoreTests: XCTestCase {
             explicitPrivProj.id: explicitPrivProj
         ]
 
-        let workTask = TaskItem(id: "t-work", title: "Ship v3.7", projectId: projInPrivArea.id, durationMinutes: 120)
-        let directPrivTask = TaskItem(id: "t-priv", title: "Dentist", projectId: projInPrivArea.id, durationMinutes: 60, isPrivate: true)
-        let taskInPrivProj = TaskItem(id: "t-in-priv-proj", title: "Tax docs", projectId: explicitPrivProj.id, durationMinutes: 90)
-        let taskInPrivAreaProj = TaskItem(id: "t-in-priv-area", title: "Groceries", projectId: inheritedProj.id, durationMinutes: 45)
+        let workTask = TaskItem(id: "t-work", title: "Ship v3.7", durationMinutes: 120, projectId: projInPrivArea.id, createdAt: 1000, updatedAt: 1000)
+        let directPrivTask = TaskItem(id: "t-priv", title: "Dentist", durationMinutes: 60, projectId: projInPrivArea.id, createdAt: 1000, updatedAt: 1000, isPrivate: true)
+        let taskInPrivProj = TaskItem(id: "t-in-priv-proj", title: "Tax docs", durationMinutes: 90, projectId: explicitPrivProj.id, createdAt: 1000, updatedAt: 1000)
+        let taskInPrivAreaProj = TaskItem(id: "t-in-priv-area", title: "Groceries", durationMinutes: 45, projectId: inheritedProj.id, createdAt: 1000, updatedAt: 1000)
 
         let filtered = TaskItem.filterWorkCapacityTasks(
             [workTask, directPrivTask, taskInPrivProj, taskInPrivAreaProj],
@@ -7867,43 +7867,69 @@ final class ThingsbookCoreTests: XCTestCase {
         XCTAssertEqual(filtered.map(\.id), ["t-work"])
 
         // 4. SQLite persistence & .tbbackup v1 round-trip of isPrivate + weekendWorkMinutes
-        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("tb-v370-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: tempDir) }
-        let dbPath = tempDir.appendingPathComponent("thingsbook.sqlite").path
-        let db = try ThingsSQLiteDatabase(path: dbPath)
-        try db.upsertArea(privArea)
-        try db.upsertProject(explicitPrivProj)
-        try db.upsertTask(directPrivTask)
+        let db = try ThingsSQLiteDatabase(path: ":memory:")
+        var createdArea = try db.createArea(title: "Private")
+        createdArea.isPrivate = true
+        try db.updateArea(createdArea)
 
-        XCTAssertEqual(try db.fetchAreas().first(where: { $0.id == privArea.id })?.isPrivate, true)
-        XCTAssertEqual(try db.fetchActiveProjects().first(where: { $0.id == explicitPrivProj.id })?.isPrivate, true)
-        XCTAssertEqual(try db.fetchAllOpenTasks().first(where: { $0.id == directPrivTask.id })?.isPrivate, true)
+        var createdProj = try db.createProject(title: "Secret", areaId: createdArea.id)
+        createdProj.isPrivate = true
+        try db.updateProject(createdProj)
+
+        var createdTask = try db.createTask(title: "Dentist", scheduleState: .today, projectId: createdProj.id)
+        createdTask.isPrivate = true
+        try db.updateTask(createdTask)
+
+        let snap1 = try db.loadWorkspaceSnapshot()
+        XCTAssertEqual(snap1.areas.first(where: { $0.id == createdArea.id })?.isPrivate, true)
+        XCTAssertEqual(snap1.projects.first(where: { $0.id == createdProj.id })?.isPrivate, true)
+        XCTAssertEqual(snap1.todayDaytimeTasks.first(where: { $0.id == createdTask.id })?.isPrivate, true)
 
         // Legacy remote sync omitting isPrivate must preserve local isPrivate = true
-        let legacyAreaDelta = RemoteSyncedAreaDelta(
-            area: Area(id: privArea.id, title: "Private Renamed", isPrivate: false, updatedAt: privArea.updatedAt + 5_000),
-            isDeleted: false,
-            omittedPrivate: true
+        let legacyRemoteArea = Area(
+            id: createdArea.id,
+            title: "Private Renamed",
+            sortOrder: createdArea.sortOrder,
+            createdAt: createdArea.createdAt,
+            updatedAt: createdArea.updatedAt + 5_000,
+            isPrivate: false
         )
-        let legacyProjDelta = RemoteSyncedProjectDelta(
-            project: Project(id: explicitPrivProj.id, areaId: "area-work", title: "Secret Renamed", isPrivate: false, updatedAt: explicitPrivProj.updatedAt + 5_000),
-            isDeleted: false,
-            omittedPrivate: true
+        let legacyRemoteProj = Project(
+            id: createdProj.id,
+            areaId: createdArea.id,
+            title: "Secret Renamed",
+            createdAt: createdProj.createdAt,
+            updatedAt: createdProj.updatedAt + 5_000,
+            isPrivate: false
         )
-        let legacyTaskDelta = RemoteSyncedTaskDelta(
-            task: TaskItem(id: directPrivTask.id, title: "Dentist Renamed", projectId: projInPrivArea.id, isPrivate: false, updatedAt: directPrivTask.updatedAt + 5_000),
-            omittedPrivate: true
+        let legacyRemoteTask = TaskItem(
+            id: createdTask.id,
+            title: "Dentist Renamed",
+            scheduleState: .today,
+            projectId: createdProj.id,
+            createdAt: createdTask.createdAt,
+            updatedAt: createdTask.updatedAt + 5_000,
+            isPrivate: false
         )
-        try db.applyRemoteDeltas(areas: [legacyAreaDelta], projects: [legacyProjDelta], tasks: [legacyTaskDelta])
-        XCTAssertEqual(try db.fetchAreas().first(where: { $0.id == privArea.id })?.isPrivate, true)
-        XCTAssertEqual(try db.fetchActiveProjects().first(where: { $0.id == explicitPrivProj.id })?.isPrivate, true)
-        XCTAssertEqual(try db.fetchAllOpenTasks().first(where: { $0.id == directPrivTask.id })?.isPrivate, true)
+        _ = try db.applyRemoteDeltas(
+            RemoteDeltaBatch(
+                areas: [legacyRemoteArea],
+                areaOmittedPrivateIds: [createdArea.id],
+                projects: [legacyRemoteProj],
+                projectOmittedPrivateIds: [createdProj.id],
+                tasks: [legacyRemoteTask],
+                taskOmittedPrivateIds: [createdTask.id]
+            )
+        )
+        let snap2 = try db.loadWorkspaceSnapshot()
+        XCTAssertEqual(snap2.areas.first(where: { $0.id == createdArea.id })?.isPrivate, true)
+        XCTAssertEqual(snap2.projects.first(where: { $0.id == createdProj.id })?.isPrivate, true)
+        XCTAssertEqual(snap2.todayDaytimeTasks.first(where: { $0.id == createdTask.id })?.isPrivate, true)
 
         var prefs = AppPreferences()
         XCTAssertEqual(prefs.weekendWorkMinutes, TodayCapacityCalculator.weekendWorkOff)
         prefs.weekendWorkMinutes = 120
-        let exported = try db.exportBackupPayload(preferences: prefs, appVersionName: "3.7.0")
+        let exported = try db.buildBackupPayload(preferences: prefs, appVersionName: "3.7.0")
         let encoded = try ThingsBackupCodec.encodeBackup(
             payload: exported,
             password: nil,
@@ -7912,9 +7938,9 @@ final class ThingsbookCoreTests: XCTestCase {
         )
         let decoded = try ThingsBackupCodec.decodeBackup(rawBytes: encoded, password: nil)
         XCTAssertEqual(decoded.preferences.weekendWorkMinutes, 120)
-        XCTAssertEqual(decoded.areas.first(where: { $0.id == privArea.id })?.isPrivate, true)
-        XCTAssertEqual(decoded.projects.first(where: { $0.id == explicitPrivProj.id })?.isPrivate, true)
-        XCTAssertEqual(decoded.tasks.first(where: { $0.id == directPrivTask.id })?.isPrivate, true)
+        XCTAssertEqual(decoded.areas.first(where: { $0.id == createdArea.id })?.isPrivate, true)
+        XCTAssertEqual(decoded.projects.first(where: { $0.id == createdProj.id })?.isPrivate, true)
+        XCTAssertEqual(decoded.tasks.first(where: { $0.id == createdTask.id })?.isPrivate, true)
 
         // 5. Group 6 source contracts (AppIntents + WidgetKit + Desktop Widget Panel) & 5-language localization
         let testFileURL = URL(fileURLWithPath: #filePath)

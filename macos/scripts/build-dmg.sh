@@ -131,11 +131,24 @@ cp -R "${APP_BUNDLE}" "${DMG_STAGING}/"
 ln -s /Applications "${DMG_STAGING}/Applications"
 
 rm -f "${DMG_OUTPUT}"
-hdiutil create \
+if ! hdiutil create \
     -volname "${APP_NAME} v${VERSION}" \
     -srcfolder "${DMG_STAGING}" \
+    -size 160m \
+    -fs HFS+ \
     -ov \
     -format UDZO \
-    "${DMG_OUTPUT}"
+    "${DMG_OUTPUT}"; then
+    sleep 2
+    rm -f "${DMG_OUTPUT}"
+    hdiutil create \
+        -volname "${APP_NAME} v${VERSION}" \
+        -srcfolder "${DMG_STAGING}" \
+        -size 200m \
+        -fs HFS+ \
+        -ov \
+        -format UDZO \
+        "${DMG_OUTPUT}"
+fi
 
 echo "✅ Built Universal macOS App & DMG: ${DMG_OUTPUT}"

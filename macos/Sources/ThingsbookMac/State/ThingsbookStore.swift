@@ -337,13 +337,6 @@ public final class ThingsbookStore: ObservableObject {
         didSet {
             if oldValue != isLocked {
                 syncDockBadgeAndSpotlightIndex()
-                if primaryStore == nil {
-                    if isLocked {
-                        MacDesktopWidgetController.shared.hideWidget(persistPreference: false)
-                    } else if preferences.desktopWidgetVisible {
-                        MacDesktopWidgetController.shared.showWidget(activateFocus: false)
-                    }
-                }
             }
         }
     }
@@ -387,6 +380,7 @@ public final class ThingsbookStore: ObservableObject {
     private var appActivationObserver: NSObjectProtocol?
     private var workspaceWakeObserver: NSObjectProtocol?
     private var appTerminateObserver: NSObjectProtocol?
+    private var externalDbMutationObserver: NSObjectProtocol?
     private var dbMutationObserverId: UUID?
     private var dbRemoteSyncObserverId: UUID?
     private var mirroredStateCancellables = Set<AnyCancellable>()
@@ -398,6 +392,9 @@ public final class ThingsbookStore: ObservableObject {
         }
         if let remId = dbRemoteSyncObserverId {
             database.removeRemoteSyncObserver(remId)
+        }
+        if let extObs = externalDbMutationObserver {
+            DistributedNotificationCenter.default().removeObserver(extObs)
         }
     }
 
@@ -563,6 +560,17 @@ public final class ThingsbookStore: ObservableObject {
         setupMidnightObserver()
         setupCloudSyncLifecycleObservers()
         setupBackgroundUpdateObserver()
+        externalDbMutationObserver = DistributedNotificationCenter.default().addObserver(
+            forName: NSNotification.Name(ThingsSQLiteDatabase.externalDatabaseDidMutateNotification),
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.reloadSnapshot()
+                self.scheduleCloudSyncDebounced()
+            }
+        }
 
         Task { [weak self] in
             guard let self else { return }
@@ -670,6 +678,15 @@ public final class ThingsbookStore: ObservableObject {
             areas: areas,
             isPrivacyLocked: isLocked || preferences.biometricLockEnabled,
             untitledTodoLabel: tr("macos_untitled_todo")
+        )
+        ThingsSQLiteDatabase.saveWidgetStateBridge(
+            ThingsSQLiteDatabase.WidgetStateBridge(
+                languageCode: preferences.language.resolvedCode,
+                isPrivacyLocked: isLocked,
+                workdayStartMinutes: preferences.workdayStartMinutes,
+                workdayEndMinutes: preferences.workdayEndMinutes,
+                weekendWorkMinutes: preferences.weekendWorkMinutes
+            )
         )
         WidgetCenter.shared.reloadAllTimelines()
     }
@@ -4693,6 +4710,15 @@ public final class ThingsbookStore: ObservableObject {
         case "templates":
             templatesInitialTab = .gallery
             isTemplatesSheetPresented = true
+        case "project":
+            if let pid = queryValue("id") ?? url.pathComponents.dropFirst().first,
+               project(byId: pid) != nil {
+                selectedDestination = .project(pid)
+            }
+        case "task":
+            if let tid = queryValue("id") ?? url.pathComponents.dropFirst().first {
+                navigateToSpotlightTarget(.task(tid))
+            }
         default:
             break
         }

@@ -712,7 +712,7 @@ fun computeDayCapacityBreakdown(
 
     val plannedTaskMinutes = tasks
         .asSequence()
-        .filter { !it.isDeleted && it.status == TaskStatus.OPEN }
+        .filter { !it.isDeleted && it.status == TaskStatus.OPEN && it.scheduleState != ScheduleState.SOMEDAY }
         .sumOf { task ->
             val explicitDur = task.durationMinutes?.takeIf { it > 0 }
             val rawDur = explicitDur ?: if (task.scheduledStartMinutes != null) 30 else 0
@@ -791,14 +791,14 @@ fun computeMultiDayWorkloadForecast(
     val scheduledOpenTasks = ArrayList<Pair<TaskItem, Long>>()
 
     for (task in todayTasks) {
-        if (task.isDeleted || task.status != TaskStatus.OPEN) continue
+        if (task.isDeleted || task.status != TaskStatus.OPEN || task.scheduleState == ScheduleState.SOMEDAY) continue
         if (seenTaskIds.add(task.id)) {
             scheduledOpenTasks.add(task to todayEpochDay)
         }
     }
 
     for (task in allOpenTasks) {
-        if (task.isDeleted || task.status != TaskStatus.OPEN) continue
+        if (task.isDeleted || task.status != TaskStatus.OPEN || task.scheduleState == ScheduleState.SOMEDAY) continue
         if (task.id in seenTaskIds) continue
         if (task.scheduleState == ScheduleState.TODAY || task.scheduleState == ScheduleState.THIS_EVENING) continue
         val targetMs = task.whenDate ?: task.deadline ?: continue

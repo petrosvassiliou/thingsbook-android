@@ -301,7 +301,7 @@ public struct SettingsWindowView: View {
                     .thingsCardSurface(cornerRadius: 11)
                 }
 
-                // Desktop Widget & Apple Shortcuts Card
+                // Native macOS Widgets & Apple Shortcuts Card
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 12) {
                         Image(systemName: "widget.small")
@@ -315,21 +315,13 @@ public struct SettingsWindowView: View {
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Toggle("", isOn: Binding(
-                            get: { store.preferences.desktopWidgetVisible },
-                            set: { enabled in
-                                if enabled {
-                                    var next = store.preferences
-                                    next.desktopWidgetVisible = true
-                                    store.preferences = next
-                                    MacDesktopWidgetController.shared.showWidget(activateFocus: false)
-                                } else {
-                                    MacDesktopWidgetController.shared.hideWidget(persistPreference: true)
-                                }
-                            }
-                        ))
-                        .labelsHidden()
-                        .toggleStyle(.switch)
+                        Button {
+                            NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Shortcuts.app"))
+                        } label: {
+                            Label(store.tr("macos_desktop_widget_hide"), systemImage: "app.connected.to.app.below.fill")
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
                     }
                 }
                 .padding(14)
@@ -346,7 +338,6 @@ public struct SettingsWindowView: View {
                         shortcutRow(title: store.tr("macos_global_quick_entry"), keys: "⌃⌥Space")
                         shortcutRow(title: store.tr("macos_menubar_quick_entry"), keys: "⇧⌘N")
                         shortcutRow(title: store.tr("macos_new_window"), keys: "⌃⌥⌘N")
-                        shortcutRow(title: store.tr("macos_desktop_widget_toggle"), keys: "⌃⌥⌘W")
                         shortcutRow(title: store.tr("entity_new_project"), keys: "⌥⌘N")
                         shortcutRow(title: store.tr("entity_new_area"), keys: "⌃⌘N")
                         shortcutRow(title: store.tr("action_complete"), keys: "⌘.")

@@ -1,4 +1,5 @@
 import CryptoKit
+import Darwin
 import Foundation
 import SQLite3
 
@@ -240,12 +241,75 @@ public final class ThingsSQLiteDatabase: @unchecked Sendable {
         observersLock.unlock()
     }
 
-    public static func defaultDatabaseURL() -> URL {
-        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? URL(fileURLWithPath: NSTemporaryDirectory())
-        let folder = appSupport.appendingPathComponent("Thingsbook", isDirectory: true)
+    public static let externalDatabaseDidMutateNotification = "com.thingsbook.macos.externalDatabaseDidMutate"
+
+    public struct WidgetStateBridge: Codable, Equatable, Sendable {
+        public var languageCode: String
+        public var isPrivacyLocked: Bool
+        public var workdayStartMinutes: Int
+        public var workdayEndMinutes: Int
+        public var weekendWorkMinutes: Int
+
+        public init(
+            languageCode: String = "en",
+            isPrivacyLocked: Bool = false,
+            workdayStartMinutes: Int = TodayCapacityCalculator.defaultWorkdayStartMinutes,
+            workdayEndMinutes: Int = TodayCapacityCalculator.defaultWorkdayEndMinutes,
+            weekendWorkMinutes: Int = TodayCapacityCalculator.defaultWeekendWorkMinutes
+        ) {
+            self.languageCode = languageCode
+            self.isPrivacyLocked = isPrivacyLocked
+            self.workdayStartMinutes = workdayStartMinutes
+            self.workdayEndMinutes = workdayEndMinutes
+            self.weekendWorkMinutes = weekendWorkMinutes
+        }
+    }
+
+    public static func realUserHomeDirectoryPath() -> String {
+        if let pw = getpwuid(getuid()), let dir = pw.pointee.pw_dir {
+            let resolved = String(cString: dir)
+            if !resolved.isEmpty {
+                return resolved
+            }
+        }
+        return NSHomeDirectory()
+    }
+
+    public static func sharedHostSupportDirectoryURL() -> URL {
+        let folder = URL(fileURLWithPath: realUserHomeDirectoryPath(), isDirectory: true)
+            .appendingPathComponent("Library/Application Support/Thingsbook", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        return folder.appendingPathComponent("thingsbook.sqlite3")
+        return folder
+    }
+
+    public static func widgetStateBridgeURL() -> URL {
+        sharedHostSupportDirectoryURL().appendingPathComponent("widget-state.json")
+    }
+
+    public static func saveWidgetStateBridge(_ state: WidgetStateBridge) {
+        guard let data = try? JSONEncoder().encode(state) else { return }
+        try? data.write(to: widgetStateBridgeURL(), options: .atomic)
+    }
+
+    public static func loadWidgetStateBridge() -> WidgetStateBridge {
+        guard let data = try? Data(contentsOf: widgetStateBridgeURL()),
+              let decoded = try? JSONDecoder().decode(WidgetStateBridge.self, from: data) else {
+            return WidgetStateBridge(languageCode: AppLanguage.system.resolvedCode)
+        }
+        return decoded
+    }
+
+    public static func notifyExternalDatabaseMutated() {
+        DistributedNotificationCenter.default().postNotificationName(
+            NSNotification.Name(externalDatabaseDidMutateNotification),
+            object: nil,
+            userInfo: nil,
+            deliverImmediately: true
+        )
+    }
+
+    public static func defaultDatabaseURL() -> URL {
+        sharedHostSupportDirectoryURL().appendingPathComponent("thingsbook.sqlite3")
     }
 
     public init(path: String? = nil) throws {

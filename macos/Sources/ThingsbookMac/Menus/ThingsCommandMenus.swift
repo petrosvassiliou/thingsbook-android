@@ -119,15 +119,6 @@ public struct ThingsCommandMenus: Commands {
             .keyboardShortcut("n", modifiers: [.command, .option, .control])
             .disabled(activeStore.isLocked)
 
-            Button(activeStore.tr(MacDesktopWidgetController.shared.isVisible ? "macos_desktop_widget_hide" : "macos_desktop_widget_show")) {
-                guard !activeStore.isLocked else { return }
-                let root = activeStore.primaryStore ?? activeStore
-                MacDesktopWidgetController.shared.bind(to: root)
-                MacDesktopWidgetController.shared.toggleWidget()
-            }
-            .keyboardShortcut("w", modifiers: [.command, .option, .control])
-            .disabled(activeStore.isLocked)
-
             Divider()
 
             Button(activeStore.tr("entity_new_project")) {

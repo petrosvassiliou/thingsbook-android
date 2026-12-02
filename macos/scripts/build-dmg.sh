@@ -40,10 +40,61 @@ if [ -f "${WIDGET_EXECUTABLE}" ]; then
     cp "${WIDGET_EXECUTABLE}" "${APP_BUNDLE}/Contents/PlugIns/ThingsbookWidgets.appex/Contents/MacOS/ThingsbookWidgets"
     chmod +x "${APP_BUNDLE}/Contents/PlugIns/ThingsbookWidgets.appex/Contents/MacOS/ThingsbookWidgets"
     cp "${MACOS_DIR}/Resources/WidgetsInfo.plist" "${APP_BUNDLE}/Contents/PlugIns/ThingsbookWidgets.appex/Contents/Info.plist"
+    OS_BUILD="$(sw_vers -buildVersion 2>/dev/null || echo '24A335')"
+    plutil -replace BuildMachineOSBuild -string "${OS_BUILD}" "${APP_BUNDLE}/Contents/PlugIns/ThingsbookWidgets.appex/Contents/Info.plist" || true
     printf "XPC!????" > "${APP_BUNDLE}/Contents/PlugIns/ThingsbookWidgets.appex/Contents/PkgInfo"
     find "${BIN_PATH}" -maxdepth 1 -name "*.bundle" -exec cp -R {} "${APP_BUNDLE}/Contents/PlugIns/ThingsbookWidgets.appex/Contents/Resources/" \;
     cp "${MACOS_DIR}/Resources/Localization/strings.json" "${APP_BUNDLE}/Contents/PlugIns/ThingsbookWidgets.appex/Contents/Resources/strings.json"
+    for lang in en de fr it es; do
+        mkdir -p "${APP_BUNDLE}/Contents/PlugIns/ThingsbookWidgets.appex/Contents/Resources/${lang}.lproj"
+    done
 fi
+
+# Extract AppIntents Metadata.appintents for macOS Shortcuts.app & interactive WidgetKit intents
+echo "==> [3b/5] Extracting AppIntents Metadata (Shortcuts & WidgetKit)..."
+MAIN_METADATA_DIR="${APP_BUNDLE}/Contents/Resources"
+WIDGET_METADATA_DIR="${APP_BUNDLE}/Contents/PlugIns/ThingsbookWidgets.appex/Contents/Resources"
+if xcrun --find appintentsmetadataprocessor >/dev/null 2>&1; then
+    SDK_PATH="$(xcrun --sdk macosx --show-sdk-path 2>/dev/null || echo '')"
+    TOOLCHAIN_DIR="$(xcode-select -p 2>/dev/null)/Toolchains/XcodeDefault.xctoolchain"
+    MAIN_CONSTVALS=($(find "${MACOS_DIR}/.build" -path "*Release*" -name "*AppIntents*.swiftconstvalues" 2>/dev/null))
+    if [ "${#MAIN_CONSTVALS[@]}" -gt 0 ] && [ -n "${SDK_PATH}" ]; then
+        xcrun appintentsmetadataprocessor \
+            --output "${MAIN_METADATA_DIR}" \
+            --toolchain-dir "${TOOLCHAIN_DIR}" \
+            --module-name ThingsbookMac \
+            --sdk-root "${SDK_PATH}" \
+            --deployment-target 14.0 \
+            --target-triple arm64-apple-macos14.0 \
+            --binary-file "${APP_BUNDLE}/Contents/MacOS/${APP_NAME}" \
+            --swift-const-vals "${MAIN_CONSTVALS[@]}" \
+            --source-files "${MACOS_DIR}/Sources/ThingsbookMac/Intents/ThingsbookAppIntents.swift" \
+            --compile-time-extraction >/dev/null 2>&1 || true
+    fi
+    WIDGET_CONSTVALS=($(find "${MACOS_DIR}/.build" -path "*Release*" -name "*ThingsbookWidgets*.swiftconstvalues" 2>/dev/null))
+    if [ -f "${WIDGET_EXECUTABLE}" ] && [ "${#WIDGET_CONSTVALS[@]}" -gt 0 ] && [ -n "${SDK_PATH}" ]; then
+        xcrun appintentsmetadataprocessor \
+            --output "${WIDGET_METADATA_DIR}" \
+            --toolchain-dir "${TOOLCHAIN_DIR}" \
+            --module-name ThingsbookWidgets \
+            --sdk-root "${SDK_PATH}" \
+            --deployment-target 14.0 \
+            --target-triple arm64-apple-macos14.0 \
+            --binary-file "${APP_BUNDLE}/Contents/PlugIns/ThingsbookWidgets.appex/Contents/MacOS/ThingsbookWidgets" \
+            --swift-const-vals "${WIDGET_CONSTVALS[@]}" \
+            --source-files "${MACOS_DIR}/Sources/ThingsbookWidgets/ThingsbookWidgets.swift" \
+            --compile-time-extraction >/dev/null 2>&1 || true
+    fi
+fi
+
+if [ ! -s "${MAIN_METADATA_DIR}/Metadata.appintents/extract.actionsdata" ]; then
+    python3 "${SCRIPT_DIR}/generate-appintents-metadata.py" main "${MAIN_METADATA_DIR}/Metadata.appintents" "${MACOS_DIR}/.build"
+fi
+if [ -f "${WIDGET_EXECUTABLE}" ] && [ ! -s "${WIDGET_METADATA_DIR}/Metadata.appintents/extract.actionsdata" ]; then
+    python3 "${SCRIPT_DIR}/generate-appintents-metadata.py" widget "${WIDGET_METADATA_DIR}/Metadata.appintents" "${MACOS_DIR}/.build"
+fi
+test -s "${MAIN_METADATA_DIR}/Metadata.appintents/extract.actionsdata"
+test -s "${WIDGET_METADATA_DIR}/Metadata.appintents/extract.actionsdata"
 
 # Copy SwiftPM resource bundle(s) and direct resources into .app/Contents/Resources
 find "${BIN_PATH}" -maxdepth 1 -name "*.bundle" -exec cp -R {} "${APP_BUNDLE}/Contents/Resources/" \;

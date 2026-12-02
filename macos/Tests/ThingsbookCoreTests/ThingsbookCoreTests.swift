@@ -409,12 +409,12 @@ final class ThingsbookCoreTests: XCTestCase {
     // MARK: - 7. v2.0.0-beta.11 AppUpdateService Beta Channel, Stable Isolation & Version Bump
 
     func testAppUpdateServiceSemanticVersioningAndBetaIsolationV181() {
-        XCTAssertEqual(AppUpdateService.currentVersion, "3.7.1")
-        XCTAssertEqual(AppUpdateService.displayVersion, "3.7.1")
-        XCTAssertEqual(AppUpdateService.currentBuildNumber, 138)
+        XCTAssertEqual(AppUpdateService.currentVersion, "3.7.2")
+        XCTAssertEqual(AppUpdateService.displayVersion, "3.7.2")
+        XCTAssertEqual(AppUpdateService.currentBuildNumber, 139)
         XCTAssertFalse(AppUpdateService.currentVersionIsPrerelease)
-        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.7.1", current: "3.7.0"))
-        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.7.1", current: "3.6.0"))
+        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.7.2", current: "3.7.1"))
+        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.7.2", current: "3.6.0"))
         XCTAssertFalse(AppUpdateService.resolveEffectiveIncludeBeta(requested: false))
         XCTAssertTrue(AppUpdateService.resolveEffectiveIncludeBeta(requested: true))
         XCTAssertFalse(AppUpdateService.isSemanticNewer(remote: "3.0.0-beta.19", current: "2.5.0", includeBeta: false))
@@ -7942,7 +7942,36 @@ final class ThingsbookCoreTests: XCTestCase {
         XCTAssertEqual(decoded.projects.first(where: { $0.id == createdProj.id })?.isPrivate, true)
         XCTAssertEqual(decoded.tasks.first(where: { $0.id == createdTask.id })?.isPrivate, true)
 
-        // 5. Group 6 source contracts (AppIntents + WidgetKit + Desktop Widget Panel) & 5-language localization
+        // 5. Someday (Irgendwann) tasks with deadlines are excluded from 7-day workload & single-day capacity
+        var utcCal = Calendar(identifier: .gregorian)
+        utcCal.timeZone = TimeZone(secondsFromGMT: 0)!
+        let sundayDate = utcCal.date(from: DateComponents(year: 2026, month: 12, day: 6))!
+        let sundayMs = DateEpochConverter.startOfDayMillis(for: sundayDate, calendar: utcCal)
+        let somedayDeadlineTask = TaskItem(
+            id: "t-someday-dl",
+            title: "Deferred M365 Script",
+            scheduleState: .someday,
+            whenDate: nil,
+            deadline: sundayMs,
+            durationMinutes: 480,
+            createdAt: 1000,
+            updatedAt: 1000
+        )
+        let sunForecast = TodayCapacityCalculator.computeSevenDayForecast(
+            todayTasks: [],
+            allOpenTasks: [somedayDeadlineTask],
+            calendarEvents: [],
+            todayMillis: sundayMs,
+            daysCount: 2,
+            workdayStartMinutes: 480,
+            workdayEndMinutes: 1080,
+            calendar: utcCal,
+            weekendWorkMinutes: 120
+        )
+        XCTAssertEqual(sunForecast[0].plannedTaskMinutes, 0)
+        XCTAssertFalse(sunForecast[0].isOverloaded)
+
+        // 6. Group 6 source contracts (AppIntents + Metadata.appintents + Sandboxed Native WidgetKit) & 5-language localization
         let testFileURL = URL(fileURLWithPath: #filePath)
         let macosRoot = testFileURL
             .deletingLastPathComponent()
@@ -7953,21 +7982,27 @@ final class ThingsbookCoreTests: XCTestCase {
             contentsOf: macosRoot.appendingPathComponent("Sources/ThingsbookMac/Intents/ThingsbookAppIntents.swift"),
             encoding: .utf8
         )
-        let desktopWidgetSource = try String(
-            contentsOf: macosRoot.appendingPathComponent("Sources/ThingsbookMac/Views/MacDesktopWidgetPanel.swift"),
-            encoding: .utf8
-        )
         let widgetKitSource = try String(
             contentsOf: macosRoot.appendingPathComponent("Sources/ThingsbookWidgets/ThingsbookWidgets.swift"),
+            encoding: .utf8
+        )
+        let widgetEntSource = try String(
+            contentsOf: macosRoot.appendingPathComponent("Resources/WidgetsEntitlements.plist"),
+            encoding: .utf8
+        )
+        let metadataGenSource = try String(
+            contentsOf: macosRoot.appendingPathComponent("scripts/generate-appintents-metadata.py"),
             encoding: .utf8
         )
         XCTAssertTrue(intentsSource.contains("struct CreateThingsbookTodoIntent: AppIntent"))
         XCTAssertTrue(intentsSource.contains("struct GetTodayTodosIntent: AppIntent"))
         XCTAssertTrue(intentsSource.contains("struct CompleteThingsbookTodoIntent: AppIntent"))
         XCTAssertTrue(intentsSource.contains("struct ThingsbookAppShortcutsProvider: AppShortcutsProvider"))
-        XCTAssertTrue(desktopWidgetSource.contains("public final class MacDesktopWidgetController"))
         XCTAssertTrue(widgetKitSource.contains("struct ThingsbookWidgetsBundle: WidgetBundle"))
+        XCTAssertTrue(widgetKitSource.contains("struct ThingsbookUpcomingWidget: Widget"))
         XCTAssertTrue(widgetKitSource.contains("struct CompleteWidgetTodoIntent: AppIntent"))
+        XCTAssertTrue(widgetEntSource.contains("<key>com.apple.security.app-sandbox</key>\n    <true/>"))
+        XCTAssertTrue(metadataGenSource.contains("extract.actionsdata"))
 
         for lang in [AppLanguage.en, .de, .fr, .it, .es] {
             for key in [

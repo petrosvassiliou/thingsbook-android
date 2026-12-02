@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import AppIntents
 import CoreSpotlight
 import ThingsbookCore
 
@@ -13,32 +14,58 @@ public final class ThingsbookAppDelegate: NSObject, NSApplicationDelegate {
             NSApp.applicationIconImage = icon
             NSApp.dockTile.display()
         }
+        ThingsbookAppShortcutsProvider.updateAppShortcutParameters()
         refreshBundleIconRegistrationIfNeeded()
     }
 
     private func refreshBundleIconRegistrationIfNeeded() {
         let bundleURL = Bundle.main.bundleURL
         guard bundleURL.pathExtension.lowercased() == "app" else { return }
+        let bundlePath = bundleURL.path
+        let widgetAppexPath = bundleURL
+            .appendingPathComponent("Contents/PlugIns/ThingsbookWidgets.appex")
+            .path
+
         let buildKey = "thingsbook.iconRegisteredBuild"
         let currentBuild = String(AppUpdateService.currentBuildNumber)
-        guard UserDefaults.standard.string(forKey: buildKey) != currentBuild else { return }
-        UserDefaults.standard.set(currentBuild, forKey: buildKey)
+        let needsFullLsRegister = UserDefaults.standard.string(forKey: buildKey) != currentBuild
+        if needsFullLsRegister {
+            UserDefaults.standard.set(currentBuild, forKey: buildKey)
+        }
 
-        let bundlePath = bundleURL.path
         DispatchQueue.global(qos: .utility).async {
-            if FileManager.default.isWritableFile(atPath: bundlePath) {
-                try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: bundlePath)
+            if needsFullLsRegister {
+                if FileManager.default.isWritableFile(atPath: bundlePath) {
+                    try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: bundlePath)
+                }
+                let lsRegister = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+                if FileManager.default.isExecutableFile(atPath: lsRegister) {
+                    let proc = Process()
+                    proc.executableURL = URL(fileURLWithPath: lsRegister)
+                    proc.arguments = ["-f", bundlePath]
+                    proc.standardInput = FileHandle.nullDevice
+                    proc.standardOutput = FileHandle.nullDevice
+                    proc.standardError = FileHandle.nullDevice
+                    try? proc.run()
+                    proc.waitUntilExit()
+                }
             }
-            let lsRegister = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
-            guard FileManager.default.isExecutableFile(atPath: lsRegister) else { return }
-            let proc = Process()
-            proc.executableURL = URL(fileURLWithPath: lsRegister)
-            proc.arguments = ["-f", bundlePath]
-            proc.standardInput = FileHandle.nullDevice
-            proc.standardOutput = FileHandle.nullDevice
-            proc.standardError = FileHandle.nullDevice
-            try? proc.run()
-            proc.waitUntilExit()
+
+            // Ensure native macOS WidgetKit extension is registered & enabled with PlugInKit
+            let pluginkit = "/usr/bin/pluginkit"
+            if FileManager.default.isExecutableFile(atPath: pluginkit),
+               FileManager.default.fileExists(atPath: widgetAppexPath) {
+                for args in [["-a", widgetAppexPath], ["-e", "use", "-i", "com.thingsbook.macos.widgets"]] {
+                    let pk = Process()
+                    pk.executableURL = URL(fileURLWithPath: pluginkit)
+                    pk.arguments = args
+                    pk.standardInput = FileHandle.nullDevice
+                    pk.standardOutput = FileHandle.nullDevice
+                    pk.standardError = FileHandle.nullDevice
+                    try? pk.run()
+                    pk.waitUntilExit()
+                }
+            }
         }
     }
 
@@ -149,7 +176,6 @@ public struct ThingsbookMacApp: App {
                     appDelegate.store = store
                     ThingsbookAppIntentsBridge.shared.store = store
                     MacQuickEntryHUDController.shared.bind(to: store)
-                    MacDesktopWidgetController.shared.bind(to: store)
                     store.syncDockBadgeAndSpotlightIndex()
                 }
                 .onContinueUserActivity(CSSearchableItemActionType) { userActivity in

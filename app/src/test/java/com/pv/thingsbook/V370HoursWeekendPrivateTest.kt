@@ -113,6 +113,30 @@ class V370HoursWeekendPrivateTest {
         assertEquals(0, forecast[2].plannedTaskMinutes)
         assertEquals(600, forecast[3].totalWorkdayMinutes) // Mon: 10h
         assertEquals(240, forecast[3].plannedTaskMinutes)  // Mon slice: 4h
+
+        // SOMEDAY (Irgendwann) task with a Sunday deadline must NOT add workload to Sunday
+        val sundayStartMs = java.time.LocalDate.ofEpochDay(sunday).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val somedayWithSundayDeadline = fridayTask.copy(
+            id = "t-someday-sun",
+            scheduleState = ScheduleState.SOMEDAY,
+            whenDate = null,
+            deadline = sundayStartMs,
+            durationMinutes = 480
+        )
+        val sunForecast = computeMultiDayWorkloadForecast(
+            todayTasks = emptyList(),
+            allOpenTasks = listOf(somedayWithSundayDeadline),
+            todayCalendarEvents = emptyList(),
+            upcomingCalendarEventsByEpochDay = emptyMap(),
+            todayEpochDay = sunday,
+            daysCount = 2,
+            workdayStartMinutes = 480,
+            workdayEndMinutes = 1080,
+            zoneId = ZoneOffset.UTC,
+            weekendWorkMinutes = 120
+        )
+        assertEquals(0, sunForecast[0].plannedTaskMinutes)
+        assertFalse(sunForecast[0].isOverloaded)
     }
 
     @Test

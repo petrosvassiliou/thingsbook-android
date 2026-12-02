@@ -4,8 +4,16 @@
 <dict>
     <key>CFBundleDevelopmentRegion</key>
     <string>en</string>
+    <key>CFBundleLocalizations</key>
+    <array>
+        <string>en</string>
+        <string>de</string>
+        <string>fr</string>
+        <string>it</string>
+        <string>es</string>
+    </array>
     <key>CFBundleDisplayName</key>
-    <string>Thingsbook Widgets</string>
+    <string>Thingsbook</string>
     <key>CFBundleExecutable</key>
     <string>ThingsbookWidgets</string>
     <key>CFBundleIdentifier</key>
@@ -17,13 +25,32 @@
     <key>CFBundlePackageType</key>
     <string>XPC!</string>
     <key>CFBundleShortVersionString</key>
-    <string>3.7.1</string>
+    <string>3.7.2</string>
+    <key>CFBundleSupportedPlatforms</key>
+    <array>
+        <string>MacOSX</string>
+    </array>
     <key>CFBundleVersion</key>
-    <string>138</string>
+    <string>139</string>
+    <key>DTPlatformName</key>
+    <string>macosx</string>
+    <key>DTPlatformVersion</key>
+    <string>15.0</string>
+    <key>DTSDKName</key>
+    <string>macosx15.0</string>
+    <key>DTXcode</key>
+    <string>1620</string>
+    <key>DTXcodeBuild</key>
+    <string>16C5032a</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>NSExtension</key>
     <dict>
+        <key>NSExtensionAttributes</key>
+        <dict>
+            <key>NSExtensionPointVersion</key>
+            <string>3.0</string>
+        </dict>
         <key>NSExtensionPointIdentifier</key>
         <string>com.apple.widgetkit-extension</string>
     </dict>

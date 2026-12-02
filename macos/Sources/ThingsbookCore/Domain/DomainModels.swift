@@ -3742,7 +3742,7 @@ public enum TodayCapacityCalculator {
         let unit = max(60, min(TaskItem.MINUTES_PER_WORKDAY, isLegacyPreSlicedDefaultWindow && totalWorkdayMinutes > 0 ? totalWorkdayMinutes : weekdayMinutes))
 
         let plannedMinutes = tasks.reduce(0) { acc, task in
-            guard !task.isDeleted, task.status == .open else { return acc }
+            guard !task.isDeleted, task.status == .open, task.scheduleState != .someday else { return acc }
             let rawDur: Int
             if let dur = task.durationMinutes, dur > 0 {
                 rawDur = dur
@@ -3849,14 +3849,14 @@ public enum TodayCapacityCalculator {
         var scheduledEntries: [(task: TaskItem, startDay: Int)] = []
 
         for task in todayTasks {
-            guard !task.isDeleted, task.status == .open else { continue }
+            guard !task.isDeleted, task.status == .open, task.scheduleState != .someday else { continue }
             guard todayTaskIds.insert(task.id).inserted else { continue }
             scheduledEntries.append((task: task, startDay: todayEpochDay))
         }
 
         var seenOpenTaskIds = todayTaskIds
         for task in allOpenTasks {
-            guard !task.isDeleted, task.status == .open else { continue }
+            guard !task.isDeleted, task.status == .open, task.scheduleState != .someday else { continue }
             guard !todayTaskIds.contains(task.id), seenOpenTaskIds.insert(task.id).inserted else { continue }
             if task.scheduleState == .today || task.scheduleState == .thisEvening { continue }
             guard let targetMs = task.whenDate ?? task.deadline else { continue }

@@ -129,6 +129,7 @@ public struct CreateThingsbookTodoIntent: AppIntent {
             created.isPrivate = true
             try? db.updateTask(created)
         }
+        ThingsSQLiteDatabase.notifyExternalDatabaseMutated()
         WidgetCenter.shared.reloadAllTimelines()
         return .result(value: created.id, dialog: "Added “\(cleanTitle)” to Thingsbook.")
     }
@@ -212,6 +213,7 @@ public struct CompleteThingsbookTodoIntent: AppIntent {
                 $0.id == needle || $0.title.localizedCaseInsensitiveContains(needle)
             }) {
                 _ = try? db.setTaskStatus(taskId: match.id, status: .completed)
+                ThingsSQLiteDatabase.notifyExternalDatabaseMutated()
                 WidgetCenter.shared.reloadAllTimelines()
                 return .result(value: true, dialog: "Completed “\(match.title)”.")
             }
@@ -307,7 +309,8 @@ public struct ThingsbookAppShortcutsProvider: AppShortcutsProvider {
         AppShortcut(
             intent: OpenThingsbookViewIntent(),
             phrases: [
-                "Open \(\.$targetList) in \(.applicationName)"
+                "Open list in \(.applicationName)",
+                "Show list in \(.applicationName)"
             ],
             shortTitle: "Open List",
             systemImageName: "sidebar.left"

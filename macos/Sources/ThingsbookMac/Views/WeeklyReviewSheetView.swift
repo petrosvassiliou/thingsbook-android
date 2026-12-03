@@ -652,9 +652,6 @@ public struct WeeklyReviewSheetView: View {
             let target = Calendar.current.date(byAdding: .day, value: daysOffset, to: base) ?? base
             let targetMillis = DateEpochConverter.startOfDayMillis(for: target)
             copy.whenDate = targetMillis
-            if daysOffset > 0, let existingDl = copy.deadline, existingDl < targetMillis {
-                copy.deadline = targetMillis
-            }
         } else {
             copy.whenDate = nil
         }

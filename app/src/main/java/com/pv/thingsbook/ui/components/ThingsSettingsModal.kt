@@ -137,6 +137,8 @@ fun ThingsSettingsModal(
     onSetGroupTodayByProjectOrArea: (Boolean) -> Unit = {},
     showPerspectivesInSidebar: Boolean = false,
     onSetShowPerspectivesInSidebar: (Boolean) -> Unit = {},
+    whenEndDateMode: String = com.pv.thingsbook.domain.model.WhenEndDateMode.CLAMP.rawValue,
+    onSetWhenEndDateMode: (String) -> Unit = {},
     workdayStartMinutes: Int = com.pv.thingsbook.domain.model.DEFAULT_WORKDAY_START_MINUTES,
     workdayEndMinutes: Int = com.pv.thingsbook.domain.model.DEFAULT_WORKDAY_END_MINUTES,
     onSetWorkdayBounds: (Int, Int) -> Unit = { _, _ -> },
@@ -1042,6 +1044,76 @@ fun ThingsSettingsModal(
                                     checkedTrackColor = colors.thingsBlue
                                 )
                             )
+                        }
+
+                        HorizontalDivider(color = colors.hairlineDivider)
+
+                        // v3.9.1 Moving "When" vs. End Date Mode
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.v391_when_deadline_mode_title),
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = colors.primaryText
+                            )
+                            Text(
+                                text = stringResource(R.string.v391_when_deadline_mode_desc),
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                color = colors.secondaryText
+                            )
+                            val activeWhenMode = com.pv.thingsbook.domain.model.WhenEndDateMode.fromRaw(whenEndDateMode)
+                            val modeOptions = listOf(
+                                com.pv.thingsbook.domain.model.WhenEndDateMode.CLAMP to R.string.v391_when_deadline_clamp,
+                                com.pv.thingsbook.domain.model.WhenEndDateMode.PRESERVE_SPAN to R.string.v391_when_deadline_preserve_span
+                            )
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                modeOptions.forEach { (optionMode, labelRes) ->
+                                    val selected = activeWhenMode == optionMode
+                                    Surface(
+                                        onClick = {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onSetWhenEndDateMode(optionMode.rawValue)
+                                        },
+                                        shape = RoundedCornerShape(9.dp),
+                                        color = if (selected) colors.thingsBlue.copy(alpha = 0.14f) else Color.Transparent,
+                                        border = BorderStroke(
+                                            width = if (selected) 1.2.dp else 0.75.dp,
+                                            color = if (selected) colors.thingsBlue else colors.hairlineDivider
+                                        ),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 11.dp, vertical = 8.5.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(
+                                                text = stringResource(labelRes),
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                                ),
+                                                color = if (selected) colors.thingsBlue else colors.primaryText,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            if (selected) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.Check,
+                                                    contentDescription = null,
+                                                    tint = colors.thingsBlue,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
 
                         HorizontalDivider(color = colors.hairlineDivider)

@@ -1,6 +1,8 @@
 package com.pv.thingsbook.domain.model
 
 import kotlinx.serialization.Serializable
+import java.time.Instant
+import java.time.ZoneId
 import java.util.Locale
 
 object EffortLevel {
@@ -920,4 +922,98 @@ object TaskCardInteractionRules {
         return isTodayView && status == TaskStatus.OPEN && scheduleState != ScheduleState.THIS_EVENING
     }
 }
+
+enum class WhenEndDateMode(val rawValue: String) {
+    CLAMP("CLAMP"),
+    PRESERVE_SPAN("PRESERVE_SPAN");
+
+    companion object {
+        fun fromRaw(raw: String?): WhenEndDateMode {
+            val normalized = raw?.trim()?.uppercase() ?: ""
+            return if (normalized == PRESERVE_SPAN.rawValue) PRESERVE_SPAN else CLAMP
+        }
+    }
+}
+
+object WhenEndDateReconciler {
+    /**
+     * Reconciles `deadline` when `whenDate` moves, according to [mode]:
+     * - [WhenEndDateMode.CLAMP]: pushes `deadline` forward only if `newWhenMillis` moves past `oldDeadlineMillis`.
+     * - [WhenEndDateMode.PRESERVE_SPAN]: shifts `deadline` by the exact local-calendar day delta when `oldWhenMillis`
+     *   and `oldDeadlineMillis` formed a valid span (`oldDeadline >= oldWhen`), or clamps on conflict when no prior `whenDate` existed.
+     */
+    fun reconcileDeadlineOnWhenChange(
+        oldWhenMillis: Long?,
+        oldDeadlineMillis: Long?,
+        newWhenMillis: Long?,
+        mode: WhenEndDateMode,
+        zone: ZoneId = ZoneId.systemDefault()
+    ): Long? {
+        val existingDeadline = oldDeadlineMillis ?: return null
+        val targetWhen = newWhenMillis ?: return existingDeadline
+
+        val oldDeadlineDate = Instant.ofEpochMilli(existingDeadline).atZone(zone).toLocalDate()
+        val newWhenDate = Instant.ofEpochMilli(targetWhen).atZone(zone).toLocalDate()
+
+        return when (mode) {
+            WhenEndDateMode.CLAMP -> {
+                if (newWhenDate.isAfter(oldDeadlineDate)) {
+                    newWhenDate.atStartOfDay(zone).toInstant().toEpochMilli()
+                } else {
+                    existingDeadline
+                }
+            }
+
+            WhenEndDateMode.PRESERVE_SPAN -> {
+                if (oldWhenMillis != null) {
+                    val oldWhenDate = Instant.ofEpochMilli(oldWhenMillis).atZone(zone).toLocalDate()
+                    if (!oldDeadlineDate.isBefore(oldWhenDate)) {
+                        val deltaDays = java.time.temporal.ChronoUnit.DAYS.between(oldWhenDate, newWhenDate)
+                        if (deltaDays == 0L) return existingDeadline
+                        return oldDeadlineDate.plusDays(deltaDays).atStartOfDay(zone).toInstant().toEpochMilli()
+                    }
+                }
+                if (newWhenDate.isAfter(oldDeadlineDate)) {
+                    newWhenDate.atStartOfDay(zone).toInstant().toEpochMilli()
+                } else {
+                    existingDeadline
+                }
+            }
+        }
+    }
+
+    /**
+     * Symmetrically pulls `whenDate` back if `deadline` is explicitly edited to an earlier calendar day than `whenDate`.
+     */
+    fun reconcileWhenOnDeadlineChange(
+        currentScheduleState: ScheduleState,
+        currentWhenMillis: Long?,
+        newDeadlineMillis: Long?,
+        todayMillis: Long,
+        zone: ZoneId = ZoneId.systemDefault()
+    ): Pair<ScheduleState, Long?> {
+        val existingWhen = currentWhenMillis ?: return currentScheduleState to null
+        val targetDeadline = newDeadlineMillis ?: return currentScheduleState to existingWhen
+
+        val currentWhenDate = Instant.ofEpochMilli(existingWhen).atZone(zone).toLocalDate()
+        val newDeadlineDate = Instant.ofEpochMilli(targetDeadline).atZone(zone).toLocalDate()
+        if (!newDeadlineDate.isBefore(currentWhenDate)) {
+            return currentScheduleState to existingWhen
+        }
+
+        val todayDate = Instant.ofEpochMilli(todayMillis).atZone(zone).toLocalDate()
+        val pulledMillis = newDeadlineDate.atStartOfDay(zone).toInstant().toEpochMilli()
+        val nextSchedule = if (!newDeadlineDate.isAfter(todayDate)) {
+            if (currentScheduleState == ScheduleState.THIS_EVENING && newDeadlineDate == todayDate) {
+                ScheduleState.THIS_EVENING
+            } else {
+                ScheduleState.TODAY
+            }
+        } else {
+            ScheduleState.UPCOMING
+        }
+        return nextSchedule to pulledMillis
+    }
+}
+
 

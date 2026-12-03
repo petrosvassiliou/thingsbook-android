@@ -2051,7 +2051,12 @@ public final class ThingsbookStore: ObservableObject {
             NotificationReminderService.shared.cancelTaskReminders(taskIds: matchedTaskIds)
         }
 
-        guard let result = try? database.moveTasksToDestination(matchedTaskIds, destination: destination),
+        let activeWhenEndMode = WhenEndDateMode.normalized(preferences.whenEndDateMode)
+        guard let result = try? database.moveTasksToDestination(
+            matchedTaskIds,
+            destination: destination,
+            whenEndDateMode: activeWhenEndMode
+        ),
               !result.snapshots.isEmpty else {
             return false
         }
@@ -2153,8 +2158,16 @@ public final class ThingsbookStore: ObservableObject {
                     existing.reminderTime = Int64(updatedRem.timeIntervalSince1970 * 1000.0)
                 }
             }
+            let prevWhen = existing.whenDate
             existing.scheduleState = targetSchedule
             existing.whenDate = sodMs
+            existing.deadline = WhenScheduleResolver.reconcileDeadlineOnWhenChange(
+                oldWhenMillis: prevWhen,
+                oldDeadlineMillis: existing.deadline,
+                newWhenMillis: sodMs,
+                mode: WhenEndDateMode.normalized(preferences.whenEndDateMode),
+                calendar: cal
+            )
             try? database.updateTask(existing, tagIds: existing.tagIds)
         }
 
@@ -2223,8 +2236,16 @@ public final class ThingsbookStore: ObservableObject {
                     existing.reminderTime = Int64(updatedRem.timeIntervalSince1970 * 1000.0)
                 }
             }
+            let prevWhen = existing.whenDate
             existing.scheduleState = .thisEvening
             existing.whenDate = sodToday
+            existing.deadline = WhenScheduleResolver.reconcileDeadlineOnWhenChange(
+                oldWhenMillis: prevWhen,
+                oldDeadlineMillis: existing.deadline,
+                newWhenMillis: sodToday,
+                mode: WhenEndDateMode.normalized(preferences.whenEndDateMode),
+                calendar: cal
+            )
             try? database.updateTask(existing, tagIds: existing.tagIds)
         }
 
@@ -2338,7 +2359,11 @@ public final class ThingsbookStore: ObservableObject {
         if needsContainerAdoption {
             switch selectedDestination {
             case .smartView(.inbox), .smartView(.today), .smartView(.upcoming), .smartView(.anytime), .smartView(.someday), .area:
-                _ = try? database.moveTasksToDestination(decodedIds, destination: selectedDestination)
+                _ = try? database.moveTasksToDestination(
+                    decodedIds,
+                    destination: selectedDestination,
+                    whenEndDateMode: WhenEndDateMode.normalized(preferences.whenEndDateMode)
+                )
             default:
                 break
             }
@@ -2734,19 +2759,51 @@ public final class ThingsbookStore: ObservableObject {
         tagIds: [String]? = nil,
         recordScheduleUndo: Bool = true
     ) {
+        let existing = (allOpenTasks + logbookTasks).first(where: { $0.id == task.id })
+        var normalized = task
+        if let existing {
+            let mode = WhenEndDateMode.normalized(preferences.whenEndDateMode)
+            if normalized.whenDate != existing.whenDate && normalized.deadline == existing.deadline {
+                normalized.deadline = WhenScheduleResolver.reconcileDeadlineOnWhenChange(
+                    oldWhenMillis: existing.whenDate,
+                    oldDeadlineMillis: existing.deadline,
+                    newWhenMillis: normalized.whenDate,
+                    mode: mode
+                )
+            } else if normalized.deadline != existing.deadline &&
+                      normalized.whenDate == existing.whenDate &&
+                      normalized.scheduleState == existing.scheduleState {
+                let todayMs = DateEpochConverter.startOfDayMillis(for: Date())
+                let reconciled = WhenScheduleResolver.reconcileWhenOnDeadlineChange(
+                    currentScheduleState: normalized.scheduleState,
+                    currentWhenMillis: normalized.whenDate,
+                    newDeadlineMillis: normalized.deadline,
+                    todayMillis: todayMs
+                )
+                if reconciled.whenDateMillis != normalized.whenDate {
+                    normalized.scheduleState = reconciled.scheduleState
+                    normalized.whenDate = reconciled.whenDateMillis
+                    if reconciled.scheduleState == .upcoming {
+                        normalized.scheduledStartMinutes = nil
+                    }
+                }
+            }
+        }
+
         var scheduleSnapshot: TaskPlacementSnapshot? = nil
         if recordScheduleUndo,
-           let existing = allOpenTasks.first(where: { $0.id == task.id }),
+           let existing,
            existing.status == .open,
            !existing.isDeleted,
-           (task.scheduleState != existing.scheduleState || task.whenDate != existing.whenDate) {
+           (normalized.scheduleState != existing.scheduleState ||
+            normalized.whenDate != existing.whenDate ||
+            normalized.deadline != existing.deadline) {
             scheduleSnapshot = TaskPlacementSnapshot(
                 task: existing,
                 tagIds: existing.tagIds,
                 wasDeleted: existing.isDeleted
             )
         }
-        var normalized = task
         switch normalized.scheduleState {
         case .someday, .anytime, .inbox:
             normalized.scheduledStartMinutes = nil
@@ -3748,6 +3805,9 @@ public final class ThingsbookStore: ObservableObject {
             }
             if let weekendMins = payload.preferences.weekendWorkMinutes {
                 prefs.weekendWorkMinutes = TodayCapacityCalculator.normalizeWeekendWorkMinutes(weekendMins)
+            }
+            if let wem = payload.preferences.whenEndDateMode, !wem.isEmpty {
+                prefs.whenEndDateMode = WhenEndDateMode.normalized(wem).rawValue
             }
             if case .perspective(let activePid) = selectedDestination,
                !prefs.savedPerspectives.contains(where: { $0.id == activePid }) {

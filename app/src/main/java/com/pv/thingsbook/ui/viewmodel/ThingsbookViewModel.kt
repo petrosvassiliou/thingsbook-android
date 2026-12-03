@@ -62,6 +62,7 @@ import com.pv.thingsbook.domain.model.TaskAttachment
 import com.pv.thingsbook.domain.model.TaskItem
 import com.pv.thingsbook.domain.model.TaskStatus
 import com.pv.thingsbook.domain.model.TimeblockScheduleUtils
+import com.pv.thingsbook.domain.model.WhenEndDateMode
 import com.pv.thingsbook.domain.model.sortTagsForMode
 import com.pv.thingsbook.domain.parser.ParsedSmartSyntax
 import com.pv.thingsbook.domain.parser.SmartSyntaxParser
@@ -1143,12 +1144,17 @@ class ThingsbookViewModel @Inject constructor(
     fun updateTaskSchedule(task: TaskItem, newState: ScheduleState, newWhenDate: Long?) {
         safeVmScope.launch {
             val beforeSnapshots = repository.captureTaskDropSnapshots(listOf(task.id))
-            val changed = beforeSnapshots.any { it.scheduleState != newState || it.whenDate != newWhenDate }
             repository.updateTaskSchedule(
                 taskId = task.id,
                 newState = newState,
                 newWhenDate = newWhenDate
             )
+            val afterSnap = repository.captureTaskDropSnapshots(listOf(task.id)).firstOrNull()
+            val changed = beforeSnapshots.any { snap ->
+                snap.scheduleState != (afterSnap?.scheduleState ?: newState) ||
+                    snap.whenDate != (afterSnap?.whenDate ?: newWhenDate) ||
+                    snap.deadline != (afterSnap?.deadline ?: snap.deadline)
+            }
             if (changed) {
                 registerUndoAction(localizedMoveFeedback(beforeSnapshots.size, newState, newWhenDate)) {
                     repository.restoreTaskDropSnapshots(beforeSnapshots)
@@ -1241,10 +1247,23 @@ class ThingsbookViewModel @Inject constructor(
 
     fun updateTaskDeadline(task: TaskItem, newDeadline: Long?) {
         safeVmScope.launch {
+            val beforeSnapshots = repository.captureTaskDropSnapshots(listOf(task.id))
             repository.updateTaskDeadline(
                 taskId = task.id,
                 newDeadline = newDeadline
             )
+            val afterSnap = repository.captureTaskDropSnapshots(listOf(task.id)).firstOrNull()
+            val changed = beforeSnapshots.any { snap ->
+                snap.deadline != newDeadline ||
+                    (afterSnap != null && (snap.whenDate != afterSnap.whenDate || snap.scheduleState != afterSnap.scheduleState))
+            }
+            if (changed && beforeSnapshots.isNotEmpty()) {
+                val targetState = afterSnap?.scheduleState ?: task.scheduleState
+                val targetWhen = afterSnap?.whenDate ?: task.whenDate
+                registerUndoAction(localizedMoveFeedback(beforeSnapshots.size, targetState, targetWhen)) {
+                    repository.restoreTaskDropSnapshots(beforeSnapshots)
+                }
+            }
         }
     }
 
@@ -2730,17 +2749,19 @@ class ThingsbookViewModel @Inject constructor(
     ) {
         safeVmScope.launch {
             val beforeSnapshots = repository.captureTaskDropSnapshots(listOf(task.id))
-            val changed = beforeSnapshots.any { snap ->
-                snap.scheduleState != newState ||
-                    snap.whenDate != newWhenDate ||
-                    snap.reminderTime != newReminderTime
-            }
             repository.updateTaskScheduleWithReminder(
                 taskId = task.id,
                 newState = newState,
                 newWhenDate = newWhenDate,
                 newReminderTime = newReminderTime
             )
+            val afterSnap = repository.captureTaskDropSnapshots(listOf(task.id)).firstOrNull()
+            val changed = beforeSnapshots.any { snap ->
+                snap.scheduleState != (afterSnap?.scheduleState ?: newState) ||
+                    snap.whenDate != (afterSnap?.whenDate ?: newWhenDate) ||
+                    snap.deadline != (afterSnap?.deadline ?: snap.deadline) ||
+                    snap.reminderTime != newReminderTime
+            }
             if (changed) {
                 registerUndoAction(localizedMoveFeedback(beforeSnapshots.size, newState, newWhenDate)) {
                     repository.restoreTaskDropSnapshots(beforeSnapshots)
@@ -3341,7 +3362,8 @@ class ThingsbookViewModel @Inject constructor(
             savedPerspectivesJson = vmJson.encodeToString(_savedPerspectives.value),
             workdayStartMinutes = _workdayStartMinutes.value,
             workdayEndMinutes = _workdayEndMinutes.value,
-            weekendWorkMinutes = _weekendWorkMinutes.value
+            weekendWorkMinutes = _weekendWorkMinutes.value,
+            whenEndDateMode = _whenEndDateMode.value
         )
     }
 
@@ -3570,6 +3592,7 @@ class ThingsbookViewModel @Inject constructor(
                         )
                     }
                     restoredPrefs.weekendWorkMinutes?.let { setWeekendWorkMinutes(it) }
+                    restoredPrefs.whenEndDateMode?.let { setWhenEndDateMode(it) }
                     if (
                         restoredPrefs.dailyDigestEnabled != null &&
                         restoredPrefs.dailyDigestHour != null &&
@@ -4906,6 +4929,23 @@ class ThingsbookViewModel @Inject constructor(
         }
     }
 
+    // When Date vs. End Date adjustment mode (v3.9.1)
+    private val _whenEndDateMode = MutableStateFlow(
+        WhenEndDateMode.fromRaw(
+            coreSettingsPrefs.getString(PREF_WHEN_END_DATE_MODE, WhenEndDateMode.CLAMP.rawValue)
+        ).rawValue
+    )
+    val whenEndDateMode: StateFlow<String> = _whenEndDateMode.asStateFlow()
+
+    fun setWhenEndDateMode(rawMode: String) {
+        val normalized = WhenEndDateMode.fromRaw(rawMode)
+        _whenEndDateMode.value = normalized.rawValue
+        repository.whenEndDateMode = normalized
+        runCatching {
+            coreSettingsPrefs.edit().putString(PREF_WHEN_END_DATE_MODE, normalized.rawValue).apply()
+        }
+    }
+
     // Configurable Workday Hours & Daily Capacity (v3.1)
     private val _workdayStartMinutes = MutableStateFlow(
         coreSettingsPrefs.getInt(
@@ -5656,6 +5696,7 @@ class ThingsbookViewModel @Inject constructor(
     // endregion
 
     init {
+        repository.whenEndDateMode = WhenEndDateMode.fromRaw(_whenEndDateMode.value)
         runCatching {
             val savedKey = coreSettingsPrefs.getString("gemini_api_key", "")?.trim().orEmpty()
             if (savedKey.isNotEmpty()) {
@@ -5770,6 +5811,7 @@ class ThingsbookViewModel @Inject constructor(
         private const val PREF_WORKDAY_START_MINUTES = "workday_start_minutes"
         private const val PREF_WORKDAY_END_MINUTES = "workday_end_minutes"
         private const val PREF_WEEKEND_WORK_MINUTES = "weekend_work_minutes"
+        private const val PREF_WHEN_END_DATE_MODE = "when_end_date_mode"
         private const val PREF_AREA_VIEW_MODES_JSON = "area_view_modes_json"
         private const val UPCOMING_CALENDAR_HORIZON_DAYS = 30L
     }

@@ -2018,6 +2018,7 @@ public struct AppPreferences: Codable, Equatable, Sendable {
     public var dockBadgeMode: String
     public var desktopWidgetVisible: Bool
     public var desktopWidgetPinnedOnTop: Bool
+    public var whenEndDateMode: String
 
     public init(
         localOnlyDbMode: Bool = false,
@@ -2044,7 +2045,8 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         themeMode: String = "system",
         dockBadgeMode: String = MacDockBadgeMode.today.rawValue,
         desktopWidgetVisible: Bool = false,
-        desktopWidgetPinnedOnTop: Bool = false
+        desktopWidgetPinnedOnTop: Bool = false,
+        whenEndDateMode: String = WhenEndDateMode.clamp.rawValue
     ) {
         self.localOnlyDbMode = localOnlyDbMode
         self.sidebarVisible = sidebarVisible
@@ -2075,6 +2077,7 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         self.dockBadgeMode = MacDockBadgeMode.normalized(dockBadgeMode).rawValue
         self.desktopWidgetVisible = desktopWidgetVisible
         self.desktopWidgetPinnedOnTop = desktopWidgetPinnedOnTop
+        self.whenEndDateMode = WhenEndDateMode.normalized(whenEndDateMode).rawValue
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -2084,7 +2087,7 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         case hideSampleSetupBanner, menuBarSelectedProjectId
         case tagSortMode, viewSortMode, savedPerspectives
         case areaViewModes, workdayStartMinutes, workdayEndMinutes, weekendWorkMinutes, themeMode, dockBadgeMode
-        case desktopWidgetVisible, desktopWidgetPinnedOnTop
+        case desktopWidgetVisible, desktopWidgetPinnedOnTop, whenEndDateMode
     }
 
     public init(from decoder: Decoder) throws {
@@ -2119,6 +2122,8 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         self.dockBadgeMode = MacDockBadgeMode.normalized(rawDockBadge).rawValue
         self.desktopWidgetVisible = try c.decodeIfPresent(Bool.self, forKey: .desktopWidgetVisible) ?? false
         self.desktopWidgetPinnedOnTop = try c.decodeIfPresent(Bool.self, forKey: .desktopWidgetPinnedOnTop) ?? false
+        let rawWhenEndMode = try c.decodeIfPresent(String.self, forKey: .whenEndDateMode)
+        self.whenEndDateMode = WhenEndDateMode.normalized(rawWhenEndMode).rawValue
     }
 
     private static let storageKey = "thingsbook_macos_preferences_v1"

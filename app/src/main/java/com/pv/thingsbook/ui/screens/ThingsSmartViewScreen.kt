@@ -4597,6 +4597,7 @@ private fun ThingsModalsOverlay(
         val appUpdateState by viewModel.appUpdateState.collectAsState()
         val groupTodayByProjectOrArea by viewModel.groupTodayByProjectOrArea.collectAsState()
         val showPerspectivesInSidebar by viewModel.showPerspectivesInSidebar.collectAsState()
+        val whenEndDateMode by viewModel.whenEndDateMode.collectAsState()
         val biometricAppLockEnabled by viewModel.biometricAppLockEnabled.collectAsState()
         val googleTasksConfig by viewModel.googleTasksConfig.collectAsState()
         val googleTaskLists by viewModel.googleTaskLists.collectAsState()
@@ -4635,6 +4636,8 @@ private fun ThingsModalsOverlay(
             onSetGroupTodayByProjectOrArea = { viewModel.setGroupTodayByProjectOrArea(it) },
             showPerspectivesInSidebar = showPerspectivesInSidebar,
             onSetShowPerspectivesInSidebar = viewModel::setShowPerspectivesInSidebar,
+            whenEndDateMode = whenEndDateMode,
+            onSetWhenEndDateMode = { viewModel.setWhenEndDateMode(it) },
             workdayStartMinutes = workdayStartMinutes,
             workdayEndMinutes = workdayEndMinutes,
             onSetWorkdayBounds = { s, e -> viewModel.setWorkdayBounds(s, e) },

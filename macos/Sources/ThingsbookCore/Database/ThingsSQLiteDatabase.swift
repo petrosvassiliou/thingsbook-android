@@ -2333,7 +2333,8 @@ public final class ThingsSQLiteDatabase: @unchecked Sendable {
         _ taskIds: [String],
         destination: NavigationDestination,
         referenceDate: Date = Date(),
-        calendar: Calendar = .current
+        calendar: Calendar = .current,
+        whenEndDateMode: WhenEndDateMode = .clamp
     ) throws -> (snapshots: [TaskPlacementSnapshot], spawnedRecurringTaskIds: [String]) {
         let orderedIds = TaskDragPayloadCodec.decode(taskIds)
         guard !orderedIds.isEmpty else { return ([], []) }
@@ -2399,14 +2400,23 @@ public final class ThingsSQLiteDatabase: @unchecked Sendable {
                             try upsertTaskLocked(existing, tagIds: rawTags, isDirty: true)
 
                         case .today:
+                            let prevWhen = existing.whenDate
                             existing.status = .open
                             existing.completedAt = nil
                             existing.scheduleState = .today
                             existing.whenDate = todayStartMillis
+                            existing.deadline = WhenScheduleResolver.reconcileDeadlineOnWhenChange(
+                                oldWhenMillis: prevWhen,
+                                oldDeadlineMillis: existing.deadline,
+                                newWhenMillis: todayStartMillis,
+                                mode: whenEndDateMode,
+                                calendar: calendar
+                            )
                             existing.updatedAt = stepNow
                             try upsertTaskLocked(existing, tagIds: rawTags, isDirty: true)
 
                         case .upcoming:
+                            let prevWhen = existing.whenDate
                             existing.status = .open
                             existing.completedAt = nil
                             existing.scheduleState = .upcoming
@@ -2414,6 +2424,15 @@ public final class ThingsSQLiteDatabase: @unchecked Sendable {
                                 // Preserve existing future whenDate
                             } else {
                                 existing.whenDate = tomorrowStartMillis
+                            }
+                            if existing.whenDate != prevWhen {
+                                existing.deadline = WhenScheduleResolver.reconcileDeadlineOnWhenChange(
+                                    oldWhenMillis: prevWhen,
+                                    oldDeadlineMillis: existing.deadline,
+                                    newWhenMillis: existing.whenDate,
+                                    mode: whenEndDateMode,
+                                    calendar: calendar
+                                )
                             }
                             existing.updatedAt = stepNow
                             try upsertTaskLocked(existing, tagIds: rawTags, isDirty: true)
@@ -5422,7 +5441,8 @@ public final class ThingsSQLiteDatabase: @unchecked Sendable {
                 savedPerspectivesJson: encodedPerspectivesJson,
                 workdayStartMinutes: preferences.workdayStartMinutes,
                 workdayEndMinutes: preferences.workdayEndMinutes,
-                weekendWorkMinutes: preferences.weekendWorkMinutes
+                weekendWorkMinutes: preferences.weekendWorkMinutes,
+                whenEndDateMode: preferences.whenEndDateMode
             )
 
             return ThingsbookBackupPayload(

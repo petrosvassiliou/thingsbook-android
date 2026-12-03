@@ -730,4 +730,8 @@
     <string name="v39_focus_action_stop">Detener</string>
     <string name="v39_quicklook_space_hint">Espacio para Vista rápida (Quick Look)</string>
     <string name="v39_attachment_share">Compartir</string>
+    <string name="v391_when_deadline_mode_title">Fecha «Cuándo» y fecha límite</string>
+    <string name="v391_when_deadline_mode_desc">Elige cómo se ajusta la fecha límite al mover la fecha «Cuándo».</string>
+    <string name="v391_when_deadline_clamp">Mover solo si se supera</string>
+    <string name="v391_when_deadline_preserve_span">Mantener duración (desplazar)</string>
 </resources>

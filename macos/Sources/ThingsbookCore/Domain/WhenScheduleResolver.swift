@@ -1,5 +1,15 @@
 import Foundation
 
+public enum WhenEndDateMode: String, Codable, CaseIterable, Equatable, Sendable {
+    case clamp = "CLAMP"
+    case preserveSpan = "PRESERVE_SPAN"
+
+    public static func normalized(_ raw: String?) -> WhenEndDateMode {
+        let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() ?? ""
+        return trimmed == Self.preserveSpan.rawValue ? .preserveSpan : .clamp
+    }
+}
+
 public struct ResolvedWhenSelection: Equatable, Sendable {
     public let scheduleState: ScheduleState
     public let whenDateEpochMillis: Int64?
@@ -201,5 +211,77 @@ public enum WhenScheduleResolver {
             return nil
         }
         return calendar.startOfDay(for: nextDate)
+    }
+
+    /// Reconciles `deadline` when `whenDate` moves, according to the user's configured `WhenEndDateMode`:
+    /// - `.clamp` (Option 1, default): pushes `deadline` forward only if `newWhenMillis` moves past `oldDeadlineMillis`.
+    /// - `.preserveSpan` (Option 2): shifts `deadline` by the exact calendar-day delta when `oldWhenMillis` & `oldDeadlineMillis` formed a span (`oldDeadline >= oldWhen`), or clamps on conflict when no prior `whenDate` existed.
+    public static func reconcileDeadlineOnWhenChange(
+        oldWhenMillis: Int64?,
+        oldDeadlineMillis: Int64?,
+        newWhenMillis: Int64?,
+        mode: WhenEndDateMode,
+        calendar: Calendar = .current
+    ) -> Int64? {
+        guard let oldDeadlineMillis else { return nil }
+        guard let newWhenMillis else { return oldDeadlineMillis }
+
+        let oldDeadlineDay = DateEpochConverter.epochDay(forMillis: oldDeadlineMillis, calendar: calendar)
+        let newWhenDay = DateEpochConverter.epochDay(forMillis: newWhenMillis, calendar: calendar)
+
+        switch mode {
+        case .clamp:
+            if newWhenDay > oldDeadlineDay {
+                let targetDate = DateEpochConverter.date(fromEpochDay: newWhenDay, calendar: calendar)
+                return DateEpochConverter.startOfDayMillis(for: targetDate, calendar: calendar)
+            }
+            return oldDeadlineMillis
+
+        case .preserveSpan:
+            if let oldWhenMillis {
+                let oldWhenDay = DateEpochConverter.epochDay(forMillis: oldWhenMillis, calendar: calendar)
+                if oldDeadlineDay >= oldWhenDay {
+                    let deltaDays = newWhenDay - oldWhenDay
+                    guard deltaDays != 0 else { return oldDeadlineMillis }
+                    let shiftedDay = oldDeadlineDay + deltaDays
+                    let targetDate = DateEpochConverter.date(fromEpochDay: shiftedDay, calendar: calendar)
+                    return DateEpochConverter.startOfDayMillis(for: targetDate, calendar: calendar)
+                }
+            }
+            if newWhenDay > oldDeadlineDay {
+                let targetDate = DateEpochConverter.date(fromEpochDay: newWhenDay, calendar: calendar)
+                return DateEpochConverter.startOfDayMillis(for: targetDate, calendar: calendar)
+            }
+            return oldDeadlineMillis
+        }
+    }
+
+    /// Symmetrically pulls `whenDate` back if `deadline` is explicitly edited to an earlier calendar day than `whenDate`.
+    public static func reconcileWhenOnDeadlineChange(
+        currentScheduleState: ScheduleState,
+        currentWhenMillis: Int64?,
+        newDeadlineMillis: Int64?,
+        todayMillis: Int64,
+        calendar: Calendar = .current
+    ) -> (scheduleState: ScheduleState, whenDateMillis: Int64?) {
+        guard let currentWhenMillis, let newDeadlineMillis else {
+            return (currentScheduleState, currentWhenMillis)
+        }
+        let currentWhenDay = DateEpochConverter.epochDay(forMillis: currentWhenMillis, calendar: calendar)
+        let newDeadlineDay = DateEpochConverter.epochDay(forMillis: newDeadlineMillis, calendar: calendar)
+        guard newDeadlineDay < currentWhenDay else {
+            return (currentScheduleState, currentWhenMillis)
+        }
+
+        let todayDay = DateEpochConverter.epochDay(forMillis: todayMillis, calendar: calendar)
+        let pulledDate = DateEpochConverter.date(fromEpochDay: newDeadlineDay, calendar: calendar)
+        let pulledMillis = DateEpochConverter.startOfDayMillis(for: pulledDate, calendar: calendar)
+        let nextSchedule: ScheduleState
+        if newDeadlineDay <= todayDay {
+            nextSchedule = (currentScheduleState == .thisEvening && newDeadlineDay == todayDay) ? .thisEvening : .today
+        } else {
+            nextSchedule = .upcoming
+        }
+        return (nextSchedule, pulledMillis)
     }
 }

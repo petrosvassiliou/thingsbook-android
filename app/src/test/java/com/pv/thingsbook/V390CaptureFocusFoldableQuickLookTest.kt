@@ -107,8 +107,8 @@ class V390CaptureFocusFoldableQuickLookTest {
                 assertTrue("Missing $key in $folder/strings.xml", xml.contains("""name="$key""""))
             }
         }
-        assertEquals("3.9.0", BuildConfig.VERSION_NAME)
-        assertEquals(142, BuildConfig.VERSION_CODE)
+        assertEquals("3.9.1", BuildConfig.VERSION_NAME)
+        assertEquals(143, BuildConfig.VERSION_CODE)
         assertFalse(BuildConfig.VERSION_NAME.contains("-"))
     }
 }

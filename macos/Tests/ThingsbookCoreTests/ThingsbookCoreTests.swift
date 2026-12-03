@@ -409,10 +409,11 @@ final class ThingsbookCoreTests: XCTestCase {
     // MARK: - 7. v2.0.0-beta.11 AppUpdateService Beta Channel, Stable Isolation & Version Bump
 
     func testAppUpdateServiceSemanticVersioningAndBetaIsolationV181() {
-        XCTAssertEqual(AppUpdateService.currentVersion, "3.9.0")
-        XCTAssertEqual(AppUpdateService.displayVersion, "3.9.0")
-        XCTAssertEqual(AppUpdateService.currentBuildNumber, 142)
+        XCTAssertEqual(AppUpdateService.currentVersion, "3.9.1")
+        XCTAssertEqual(AppUpdateService.displayVersion, "3.9.1")
+        XCTAssertEqual(AppUpdateService.currentBuildNumber, 143)
         XCTAssertFalse(AppUpdateService.currentVersionIsPrerelease)
+        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.9.1", current: "3.9.0"))
         XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.9.0", current: "3.8.1"))
         XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.9.0", current: "3.8.0"))
         XCTAssertFalse(AppUpdateService.resolveEffectiveIncludeBeta(requested: false))
@@ -8224,6 +8225,132 @@ final class ThingsbookCoreTests: XCTestCase {
                 "v39_menubar_tab_capture",
                 "v39_quicklook_space_hint",
                 "v39_attachment_share"
+            ] {
+                XCTAssertNotEqual(ThingsStrings.shared.text(key, lang: lang), key)
+            }
+        }
+    }
+
+    // MARK: - v3.9.1 Moving "When" vs. End Date Reconciler & Settings Tests
+
+    func testV391WhenEndDateModeClampAndPreserveSpanAndUndoSafety() throws {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Europe/Berlin")!
+
+        func dayMillis(_ year: Int, _ month: Int, _ day: Int) -> Int64 {
+            let d = cal.date(from: DateComponents(year: year, month: month, day: day))!
+            return DateEpochConverter.startOfDayMillis(for: d, calendar: cal)
+        }
+
+        let thu = dayMillis(2026, 12, 3)
+        let fri = dayMillis(2026, 12, 4)
+        let sat = dayMillis(2026, 12, 5)
+        let sun = dayMillis(2026, 12, 6)
+        let mon = dayMillis(2026, 12, 7)
+        let wed = dayMillis(2026, 12, 9)
+
+        // Option 1 (CLAMP): Fri -> Sun moved to Sat keeps Sun; moved to Mon advances End Date to Mon
+        XCTAssertEqual(
+            WhenScheduleResolver.reconcileDeadlineOnWhenChange(
+                oldWhenMillis: fri,
+                oldDeadlineMillis: sun,
+                newWhenMillis: sat,
+                mode: .clamp,
+                calendar: cal
+            ),
+            sun
+        )
+        XCTAssertEqual(
+            WhenScheduleResolver.reconcileDeadlineOnWhenChange(
+                oldWhenMillis: fri,
+                oldDeadlineMillis: sun,
+                newWhenMillis: mon,
+                mode: .clamp,
+                calendar: cal
+            ),
+            mon
+        )
+        // Task with no When date + End Date Sun moved to Mon advances End Date to Mon
+        XCTAssertEqual(
+            WhenScheduleResolver.reconcileDeadlineOnWhenChange(
+                oldWhenMillis: nil,
+                oldDeadlineMillis: sun,
+                newWhenMillis: mon,
+                mode: .clamp,
+                calendar: cal
+            ),
+            mon
+        )
+        // Clearing When (Anytime / Someday) preserves End Date
+        XCTAssertEqual(
+            WhenScheduleResolver.reconcileDeadlineOnWhenChange(
+                oldWhenMillis: fri,
+                oldDeadlineMillis: sun,
+                newWhenMillis: nil,
+                mode: .preserveSpan,
+                calendar: cal
+            ),
+            sun
+        )
+
+        // Option 2 (PRESERVE_SPAN): Fri -> Sun (2-day span) moved to Mon (+3d) shifts End Date to Wed; moved to Thu (-1d) shifts to Sat
+        XCTAssertEqual(
+            WhenScheduleResolver.reconcileDeadlineOnWhenChange(
+                oldWhenMillis: fri,
+                oldDeadlineMillis: sun,
+                newWhenMillis: mon,
+                mode: .preserveSpan,
+                calendar: cal
+            ),
+            wed
+        )
+        XCTAssertEqual(
+            WhenScheduleResolver.reconcileDeadlineOnWhenChange(
+                oldWhenMillis: fri,
+                oldDeadlineMillis: sun,
+                newWhenMillis: thu,
+                mode: .preserveSpan,
+                calendar: cal
+            ),
+            sat
+        )
+        // Task with no When date + End Date Sun moved to Mon clamps to Mon even in preserveSpan mode
+        XCTAssertEqual(
+            WhenScheduleResolver.reconcileDeadlineOnWhenChange(
+                oldWhenMillis: nil,
+                oldDeadlineMillis: sun,
+                newWhenMillis: mon,
+                mode: .preserveSpan,
+                calendar: cal
+            ),
+            mon
+        )
+
+        // Symmetric guard: moving End Date earlier than When pulls When back
+        let pulled = WhenScheduleResolver.reconcileWhenOnDeadlineChange(
+            currentScheduleState: .upcoming,
+            currentWhenMillis: mon,
+            newDeadlineMillis: sun,
+            todayMillis: fri,
+            calendar: cal
+        )
+        XCTAssertEqual(pulled.scheduleState, .upcoming)
+        XCTAssertEqual(pulled.whenDateMillis, sun)
+
+        // AppPreferences & BackupPreferencesDto persistence
+        var prefs = AppPreferences()
+        XCTAssertEqual(prefs.whenEndDateMode, WhenEndDateMode.clamp.rawValue)
+        prefs.whenEndDateMode = WhenEndDateMode.preserveSpan.rawValue
+        let db = try ThingsSQLiteDatabase(path: ":memory:")
+        let payload = try db.buildBackupPayload(preferences: prefs)
+        XCTAssertEqual(payload.preferences.whenEndDateMode, WhenEndDateMode.preserveSpan.rawValue)
+
+        for lang in [AppLanguage.en, .de, .fr, .it, .es] {
+            for key in [
+                "v391_when_deadline_mode_title",
+                "v391_when_deadline_mode_desc",
+                "v391_when_deadline_clamp",
+                "v391_when_deadline_preserve_span"
             ] {
                 XCTAssertNotEqual(ThingsStrings.shared.text(key, lang: lang), key)
             }

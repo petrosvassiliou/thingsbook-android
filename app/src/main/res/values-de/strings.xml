@@ -730,4 +730,8 @@
     <string name="v39_focus_action_stop">Stopp</string>
     <string name="v39_quicklook_space_hint">Leertaste für Übersicht (Quick Look)</string>
     <string name="v39_attachment_share">Teilen</string>
+    <string name="v391_when_deadline_mode_title">Wann-Datum &amp; Enddatum (Frist)</string>
+    <string name="v391_when_deadline_mode_desc">Legt fest, wie sich das Enddatum anpasst, wenn du das Wann-Datum verschiebst.</string>
+    <string name="v391_when_deadline_clamp">Nur bei Überschreitung anpassen</string>
+    <string name="v391_when_deadline_preserve_span">Dauer beibehalten (mitschieben)</string>
 </resources>

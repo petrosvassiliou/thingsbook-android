@@ -254,6 +254,36 @@ public struct SettingsWindowView: View {
 
                     Divider()
 
+                    HStack(alignment: .center, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(store.tr("v391_when_deadline_mode_title"))
+                                .font(.system(size: 13.5, weight: .medium))
+                            Text(store.tr("v391_when_deadline_mode_desc"))
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 12)
+                        Picker(
+                            "",
+                            selection: Binding<WhenEndDateMode>(
+                                get: { WhenEndDateMode.normalized(store.preferences.whenEndDateMode) },
+                                set: { newMode in
+                                    var nextPrefs = store.preferences
+                                    nextPrefs.whenEndDateMode = newMode.rawValue
+                                    store.preferences = nextPrefs
+                                }
+                            )
+                        ) {
+                            Text(store.tr("v391_when_deadline_clamp")).tag(WhenEndDateMode.clamp)
+                            Text(store.tr("v391_when_deadline_preserve_span")).tag(WhenEndDateMode.preserveSpan)
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.menu)
+                        .fixedSize(horizontal: true, vertical: false)
+                    }
+
+                    Divider()
+
                     workdayHoursSettingsSection
 
                     Divider()

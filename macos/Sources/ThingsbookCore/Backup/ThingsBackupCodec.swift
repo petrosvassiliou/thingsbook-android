@@ -651,6 +651,7 @@ public struct BackupPreferencesDto: Codable, Equatable, Sendable {
     public var workdayStartMinutes: Int?
     public var workdayEndMinutes: Int?
     public var weekendWorkMinutes: Int?
+    public var whenEndDateMode: String?
 
     public init(
         sidebarVisible: Bool? = nil,
@@ -667,7 +668,8 @@ public struct BackupPreferencesDto: Codable, Equatable, Sendable {
         savedPerspectivesJson: String? = nil,
         workdayStartMinutes: Int? = nil,
         workdayEndMinutes: Int? = nil,
-        weekendWorkMinutes: Int? = nil
+        weekendWorkMinutes: Int? = nil,
+        whenEndDateMode: String? = nil
     ) {
         self.sidebarVisible = sidebarVisible
         self.dailyDigestEnabled = dailyDigestEnabled
@@ -684,6 +686,7 @@ public struct BackupPreferencesDto: Codable, Equatable, Sendable {
         self.workdayStartMinutes = workdayStartMinutes
         self.workdayEndMinutes = workdayEndMinutes
         self.weekendWorkMinutes = weekendWorkMinutes
+        self.whenEndDateMode = whenEndDateMode
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -691,7 +694,7 @@ public struct BackupPreferencesDto: Codable, Equatable, Sendable {
         case languageTag, calendarEventsEnabled, selectedCalendarIds
         case groupTodayByProjectOrArea, includeBetaUpdates
         case tagSortMode, viewSortMode, savedPerspectivesJson, savedPerspectives
-        case workdayStartMinutes, workdayEndMinutes, weekendWorkMinutes
+        case workdayStartMinutes, workdayEndMinutes, weekendWorkMinutes, whenEndDateMode
     }
 
     public init(from decoder: Decoder) throws {
@@ -719,6 +722,7 @@ public struct BackupPreferencesDto: Codable, Equatable, Sendable {
         self.workdayStartMinutes = try? c.decodeIfPresent(Int.self, forKey: .workdayStartMinutes)
         self.workdayEndMinutes = try? c.decodeIfPresent(Int.self, forKey: .workdayEndMinutes)
         self.weekendWorkMinutes = try? c.decodeIfPresent(Int.self, forKey: .weekendWorkMinutes)
+        self.whenEndDateMode = try? c.decodeIfPresent(String.self, forKey: .whenEndDateMode)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -738,6 +742,7 @@ public struct BackupPreferencesDto: Codable, Equatable, Sendable {
         try c.encodeIfPresent(workdayStartMinutes, forKey: .workdayStartMinutes)
         try c.encodeIfPresent(workdayEndMinutes, forKey: .workdayEndMinutes)
         try c.encodeIfPresent(weekendWorkMinutes, forKey: .weekendWorkMinutes)
+        try c.encodeIfPresent(whenEndDateMode, forKey: .whenEndDateMode)
     }
 }
 

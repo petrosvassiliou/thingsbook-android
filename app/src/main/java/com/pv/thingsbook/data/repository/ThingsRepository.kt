@@ -59,6 +59,8 @@ import com.pv.thingsbook.domain.model.TaskStatus
 import com.pv.thingsbook.domain.model.TemplateHeadingBlueprint
 import com.pv.thingsbook.domain.model.TemplateTaskBlueprint
 import com.pv.thingsbook.domain.model.TimeblockScheduleUtils
+import com.pv.thingsbook.domain.model.WhenEndDateMode
+import com.pv.thingsbook.domain.model.WhenEndDateReconciler
 import com.pv.thingsbook.domain.model.wouldCreateDependencyCycle
 import com.pv.thingsbook.domain.parser.ParsedSmartSyntax
 import com.pv.thingsbook.domain.util.runCatchingCancellable
@@ -108,6 +110,8 @@ class ThingsRepository @Inject constructor(
     )
 
     private val statusMutationMutex = Mutex()
+    @Volatile
+    var whenEndDateMode: WhenEndDateMode = WhenEndDateMode.CLAMP
     private val lastSpawnedRecurringTaskByCompletedId = ConcurrentHashMap<String, String>()
     private val detachedTasksByDeletedProjectId = ConcurrentHashMap<String, List<DetachedProjectTaskSnapshot>>()
     private val deletedTaskIdsByDeletedProjectId = ConcurrentHashMap<String, List<String>>()
@@ -1211,10 +1215,17 @@ class ThingsRepository @Inject constructor(
     suspend fun updateTaskSchedule(taskId: String, newState: ScheduleState, newWhenDate: Long?) {
         val existing = database.taskDao().getById(taskId) ?: return
         val now = System.currentTimeMillis()
+        val reconciledDeadline = WhenEndDateReconciler.reconcileDeadlineOnWhenChange(
+            oldWhenMillis = existing.whenDate,
+            oldDeadlineMillis = existing.deadline,
+            newWhenMillis = newWhenDate,
+            mode = whenEndDateMode
+        )
         database.taskDao().upsert(
             existing.copy(
                 scheduleState = newState,
                 whenDate = newWhenDate,
+                deadline = reconciledDeadline,
                 updatedAt = now,
                 isDirty = true
             )
@@ -1250,9 +1261,16 @@ class ThingsRepository @Inject constructor(
     ) {
         val existing = database.taskDao().getById(taskId) ?: return
         val now = System.currentTimeMillis()
+        val reconciledDeadline = WhenEndDateReconciler.reconcileDeadlineOnWhenChange(
+            oldWhenMillis = existing.whenDate,
+            oldDeadlineMillis = existing.deadline,
+            newWhenMillis = newWhenDate,
+            mode = whenEndDateMode
+        )
         val updated = existing.copy(
             scheduleState = newState,
             whenDate = newWhenDate,
+            deadline = reconciledDeadline,
             reminderTime = newReminderTime,
             updatedAt = now,
             isDirty = true
@@ -1269,8 +1287,19 @@ class ThingsRepository @Inject constructor(
     suspend fun updateTaskDeadline(taskId: String, newDeadline: Long?) {
         val existing = database.taskDao().getById(taskId) ?: return
         val now = System.currentTimeMillis()
+        val zone = ZoneId.systemDefault()
+        val todayMillis = LocalDate.now(zone).atStartOfDay(zone).toInstant().toEpochMilli()
+        val (reconciledSchedule, reconciledWhen) = WhenEndDateReconciler.reconcileWhenOnDeadlineChange(
+            currentScheduleState = existing.scheduleState,
+            currentWhenMillis = existing.whenDate,
+            newDeadlineMillis = newDeadline,
+            todayMillis = todayMillis,
+            zone = zone
+        )
         database.taskDao().upsert(
             existing.copy(
+                scheduleState = reconciledSchedule,
+                whenDate = reconciledWhen,
                 deadline = newDeadline,
                 updatedAt = now,
                 isDirty = true
@@ -1351,11 +1380,19 @@ class ThingsRepository @Inject constructor(
         val now = System.currentTimeMillis()
         val zone = ZoneId.systemDefault()
         val todayEpoch = LocalDate.now(zone).atStartOfDay(zone).toInstant().toEpochMilli()
+        val reconciledDeadline = WhenEndDateReconciler.reconcileDeadlineOnWhenChange(
+            oldWhenMillis = existing.whenDate,
+            oldDeadlineMillis = existing.deadline,
+            newWhenMillis = todayEpoch,
+            mode = whenEndDateMode,
+            zone = zone
+        )
         reminderScheduler.cancelReminder(taskId)
         database.taskDao().upsert(
             existing.copy(
                 scheduleState = ScheduleState.THIS_EVENING,
                 whenDate = todayEpoch,
+                deadline = reconciledDeadline,
                 reminderTime = null,
                 updatedAt = now,
                 isDirty = true
@@ -1386,6 +1423,13 @@ class ThingsRepository @Inject constructor(
         val zone = ZoneId.systemDefault()
         val tomorrowDate = LocalDate.now(zone).plusDays(1)
         val tomorrowEpoch = tomorrowDate.atStartOfDay(zone).toInstant().toEpochMilli()
+        val reconciledDeadline = WhenEndDateReconciler.reconcileDeadlineOnWhenChange(
+            oldWhenMillis = existing.whenDate,
+            oldDeadlineMillis = existing.deadline,
+            newWhenMillis = tomorrowEpoch,
+            mode = whenEndDateMode,
+            zone = zone
+        )
         val nextReminder = existing.reminderTime?.let { prevReminder ->
             runCatching {
                 val prevTime = Instant.ofEpochMilli(prevReminder).atZone(zone).toLocalTime()
@@ -1395,6 +1439,7 @@ class ThingsRepository @Inject constructor(
         val updated = existing.copy(
             scheduleState = ScheduleState.UPCOMING,
             whenDate = tomorrowEpoch,
+            deadline = reconciledDeadline,
             reminderTime = nextReminder,
             updatedAt = now,
             isDirty = true
@@ -1774,11 +1819,18 @@ class ThingsRepository @Inject constructor(
                             } else {
                                 ScheduleState.TODAY
                             }
+                            val reconciledDeadline = WhenEndDateReconciler.reconcileDeadlineOnWhenChange(
+                                oldWhenMillis = base.whenDate,
+                                oldDeadlineMillis = base.deadline,
+                                newWhenMillis = todayMillis,
+                                mode = whenEndDateMode
+                            )
                             val updated = base.copy(
                                 status = TaskStatus.OPEN,
                                 completedAt = null,
                                 scheduleState = nextSchedule,
                                 whenDate = todayMillis,
+                                deadline = reconciledDeadline,
                                 isDeleted = false,
                                 updatedAt = stamp,
                                 isDirty = true
@@ -1801,11 +1853,22 @@ class ThingsRepository @Inject constructor(
                             } else {
                                 tomorrowMillis
                             }
+                            val reconciledDeadline = if (resolvedWhen != base.whenDate) {
+                                WhenEndDateReconciler.reconcileDeadlineOnWhenChange(
+                                    oldWhenMillis = base.whenDate,
+                                    oldDeadlineMillis = base.deadline,
+                                    newWhenMillis = resolvedWhen,
+                                    mode = whenEndDateMode
+                                )
+                            } else {
+                                base.deadline
+                            }
                             val updated = base.copy(
                                 status = TaskStatus.OPEN,
                                 completedAt = null,
                                 scheduleState = ScheduleState.UPCOMING,
                                 whenDate = resolvedWhen,
+                                deadline = reconciledDeadline,
                                 isDeleted = false,
                                 updatedAt = stamp,
                                 isDirty = true

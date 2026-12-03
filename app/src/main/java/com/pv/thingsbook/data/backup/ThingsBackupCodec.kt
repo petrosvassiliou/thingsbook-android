@@ -217,7 +217,8 @@ data class BackupPreferencesDto(
     val savedPerspectivesJson: String? = null,
     val workdayStartMinutes: Int? = null,
     val workdayEndMinutes: Int? = null,
-    val weekendWorkMinutes: Int? = null
+    val weekendWorkMinutes: Int? = null,
+    val whenEndDateMode: String? = null
 )
 
 data class BackupSummary(

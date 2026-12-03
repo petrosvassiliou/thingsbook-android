@@ -730,4 +730,8 @@
     <string name="v39_focus_action_stop">Ferma</string>
     <string name="v39_quicklook_space_hint">Spazio per Visualizzazione rapida</string>
     <string name="v39_attachment_share">Condividi</string>
+    <string name="v391_when_deadline_mode_title">Data «Quando» e scadenza</string>
+    <string name="v391_when_deadline_mode_desc">Scegli come si adatta la scadenza quando sposti la data «Quando».</string>
+    <string name="v391_when_deadline_clamp">Sposta solo se superata</string>
+    <string name="v391_when_deadline_preserve_span">Mantieni durata (trasla)</string>
 </resources>

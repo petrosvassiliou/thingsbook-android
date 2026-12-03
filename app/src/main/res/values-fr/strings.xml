@@ -730,4 +730,8 @@
     <string name="v39_focus_action_stop">Arrêter</string>
     <string name="v39_quicklook_space_hint">Espace pour Coup d’œil (Quick Look)</string>
     <string name="v39_attachment_share">Partager</string>
+    <string name="v391_when_deadline_mode_title">Date « Quand » et échéance</string>
+    <string name="v391_when_deadline_mode_desc">Choisissez comment l’échéance s’adapte lorsque vous déplacez la date « Quand ».</string>
+    <string name="v391_when_deadline_clamp">Décaler seulement si dépassée</string>
+    <string name="v391_when_deadline_preserve_span">Conserver la durée (décaler)</string>
 </resources>

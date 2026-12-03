@@ -240,21 +240,7 @@ fun ThingsWeeklyReviewModal(
     }
 
     val scheduleWithOptionalDeadlineShift: (TaskItem, ScheduleState, Long?, String) -> Unit = { task, targetState, targetWhenMillis, targetLabel ->
-        val updatedDeadline = if (
-            targetWhenMillis != null &&
-            targetWhenMillis > todayStartMillis &&
-            task.deadline != null &&
-            task.deadline < targetWhenMillis
-        ) {
-            targetWhenMillis
-        } else {
-            task.deadline
-        }
-        if (onScheduleTaskWithOptionalDeadline != null) {
-            onScheduleTaskWithOptionalDeadline(task, targetState, targetWhenMillis, updatedDeadline)
-        } else {
-            onScheduleTask(task, targetState, targetWhenMillis)
-        }
+        onScheduleTask(task, targetState, targetWhenMillis)
         val titleText = task.title.trim().ifBlank { "Task" }
         reviewFeedback = "$titleText → $targetLabel"
     }

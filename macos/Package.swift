@@ -36,6 +36,7 @@ let package = Package(
                 .linkedLibrary("sqlite3"),
                 .linkedLibrary("z"),
                 .linkedFramework("Security"),
+                .linkedFramework("IOKit"),
                 .linkedFramework("Network"),
                 .linkedFramework("EventKit"),
                 .linkedFramework("LocalAuthentication"),

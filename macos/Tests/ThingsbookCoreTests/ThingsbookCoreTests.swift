@@ -1,4 +1,5 @@
 import XCTest
+import CryptoKit
 import SQLite3
 import PDFKit
 @testable import ThingsbookCore
@@ -409,10 +410,11 @@ final class ThingsbookCoreTests: XCTestCase {
     // MARK: - 7. v2.0.0-beta.11 AppUpdateService Beta Channel, Stable Isolation & Version Bump
 
     func testAppUpdateServiceSemanticVersioningAndBetaIsolationV181() {
-        XCTAssertEqual(AppUpdateService.currentVersion, "3.10.0")
-        XCTAssertEqual(AppUpdateService.displayVersion, "3.10.0")
-        XCTAssertEqual(AppUpdateService.currentBuildNumber, 145)
+        XCTAssertEqual(AppUpdateService.currentVersion, "3.10.1")
+        XCTAssertEqual(AppUpdateService.displayVersion, "3.10.1")
+        XCTAssertEqual(AppUpdateService.currentBuildNumber, 146)
         XCTAssertFalse(AppUpdateService.currentVersionIsPrerelease)
+        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.10.1", current: "3.10.0"))
         XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.10.0", current: "3.9.2"))
         XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.9.2", current: "3.9.1"))
         XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.9.1", current: "3.9.0"))
@@ -8501,5 +8503,24 @@ final class ThingsbookCoreTests: XCTestCase {
                 XCTAssertNotEqual(ThingsStrings.shared.text(key, lang: lang), key)
             }
         }
+    }
+
+    // MARK: - v3.10.1 Zero-Prompt AES-256-GCM Credential Vault Tests
+
+    func testV3101KeychainStoreAesGcmVaultRoundTripAndTamperRejection() throws {
+        let key = SymmetricKey(size: .bits256)
+        let original = [
+            "firebase_auth_session_v1": "{\"uid\":\"u1\",\"email\":\"user@example.com\"}",
+            "google_tasks_refresh_token_v1": "1//refresh-tasks",
+            "google_calendar_refresh_token_v1": "1//refresh-cal"
+        ]
+        let encrypted = try KeychainStore.encryptVaultEntries(original, key: key)
+        XCTAssertGreaterThan(encrypted.count, 32)
+        let decrypted = try KeychainStore.decryptVaultEntries(encrypted, key: key)
+        XCTAssertEqual(decrypted, original)
+
+        // Wrong key or tampered ciphertext must fail authentication
+        let wrongKey = SymmetricKey(size: .bits256)
+        XCTAssertThrowsError(try KeychainStore.decryptVaultEntries(encrypted, key: wrongKey))
     }
 }

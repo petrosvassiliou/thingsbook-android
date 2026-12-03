@@ -191,7 +191,7 @@ class V391WhenEndDateModeTest {
                 assertTrue("Missing $key in $folder/strings.xml", xml.contains("""name="$key""""))
             }
         }
-        assertEquals("3.10.0", BuildConfig.VERSION_NAME)
-        assertEquals(145, BuildConfig.VERSION_CODE)
+        assertEquals("3.10.1", BuildConfig.VERSION_NAME)
+        assertEquals(146, BuildConfig.VERSION_CODE)
     }
 }

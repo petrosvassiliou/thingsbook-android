@@ -118,12 +118,17 @@ public struct QuickEntrySheetView: View {
             }
 
             if isMenuBarPopover {
-                Picker("", selection: $menuBarMode) {
-                    Text(store.tr("v39_menubar_tab_today")).tag("today")
-                    Text(store.tr("v39_menubar_tab_capture")).tag("capture")
+                HStack {
+                    Spacer(minLength: 0)
+                    Picker("", selection: $menuBarMode) {
+                        Text(store.tr("v39_menubar_tab_today")).tag("today")
+                        Text(store.tr("v39_menubar_tab_capture")).tag("capture")
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                    Spacer(minLength: 0)
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
             }
 
             if isMenuBarPopover && menuBarMode == "today" {

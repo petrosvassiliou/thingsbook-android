@@ -58,9 +58,9 @@ public enum MacInAppUpdateError: LocalizedError, Equatable, Sendable {
 }
 
 public enum AppUpdateService {
-    public static let currentVersion = "3.9.1"
-    public static let displayVersion = "3.9.1"
-    public static let currentBuildNumber = 143
+    public static let currentVersion = "3.9.2"
+    public static let displayVersion = "3.9.2"
+    public static let currentBuildNumber = 144
     public static let expectedBundleIdentifier = "com.thingsbook.macos"
     private static let latestReleaseEndpoint = "https://api.github.com/repos/petrosvassiliou/thingsbook-android/releases/latest"
     private static let releasesEndpoint = "https://api.github.com/repos/petrosvassiliou/thingsbook-android/releases?per_page=30"

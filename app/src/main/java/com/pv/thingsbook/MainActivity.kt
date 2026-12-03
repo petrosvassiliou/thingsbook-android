@@ -52,13 +52,18 @@ import java.io.PrintWriter
 import java.io.StringWriter
 import java.lang.ref.WeakReference
 import java.util.Locale
+import javax.inject.Inject
 
 @AndroidEntryPoint
 class MainActivity : AppCompatActivity() {
 
+    @Inject
+    lateinit var syncRepository: SyncRepository
+
     private var launchIntentState by mutableStateOf<Intent?>(null)
     private var systemConfigRevision by mutableIntStateOf(0)
     private var externalLocaleSyncCallback: (() -> Unit)? = null
+    private var appForegroundSyncCallback: ((Boolean) -> Unit)? = null
     var hardwareKeyShortcutHandler: ((android.view.KeyEvent) -> Boolean)? = null
 
     private val notificationPermissionLauncher = registerForActivityResult(
@@ -110,10 +115,24 @@ class MainActivity : AppCompatActivity() {
         externalLocaleSyncCallback?.invoke()
     }
 
+    override fun onStart() {
+        super.onStart()
+        runCatching { syncRepository.onAppEnteredForeground() }
+        appForegroundSyncCallback?.invoke(true)
+    }
+
     override fun onResume() {
         super.onResume()
         activeActivityRef = WeakReference(this)
         externalLocaleSyncCallback?.invoke()
+    }
+
+    override fun onStop() {
+        if (!isChangingConfigurations) {
+            runCatching { syncRepository.onAppEnteredBackground() }
+            appForegroundSyncCallback?.invoke(false)
+        }
+        super.onStop()
     }
 
     override fun onDestroy() {
@@ -121,6 +140,7 @@ class MainActivity : AppCompatActivity() {
             activeActivityRef = null
         }
         externalLocaleSyncCallback = null
+        appForegroundSyncCallback = null
         super.onDestroy()
     }
 
@@ -138,6 +158,7 @@ class MainActivity : AppCompatActivity() {
                     val appLanguageTag by viewModel.appLanguageTag.collectAsState()
                     LaunchedEffect(viewModel) {
                         externalLocaleSyncCallback = { viewModel.syncAppLanguageFromSystemIfIdle() }
+                        appForegroundSyncCallback = { viewModel.onAppForegroundChanged(it) }
                     }
                     val currentIntent = launchIntentState
                     LaunchedEffect(currentIntent) {

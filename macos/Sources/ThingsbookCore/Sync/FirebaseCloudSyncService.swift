@@ -121,8 +121,37 @@ public actor FirebaseCloudSyncService {
     private var pendingFastPush = false
     private var liveWakeStreamTask: Task<Void, Never>?
     private var liveWakeStreamUid: String?
+    private var isLiveWakeStreamConnected = false
+    private var mayHaveLocalDirtyWrites = true
     private var lastObservedRemotePulseAt: Int64 = 0
     private var lastFullFallbackPullMillis: Int64 = 0
+
+    /// Energy-efficient polling policy:
+    /// - Background / hidden (`!isAppActive`): `nil` (0 polling wakeups; enables macOS App Nap).
+    /// - Active with healthy `ntfy` wake stream: `60s` safety interval (`ntfy` delivers live pushes in `<150 ms`).
+    /// - Active without `ntfy` wake stream (restricted network): `5s` fallback interval.
+    public static func computeSyncPollIntervalNanoseconds(
+        isAppActive: Bool,
+        isWakeStreamHealthy: Bool
+    ) -> UInt64? {
+        guard isAppActive else { return nil }
+        return isWakeStreamHealthy ? 60_000_000_000 : 5_000_000_000
+    }
+
+    public var isWakeStreamHealthy: Bool {
+        isLiveWakeStreamConnected
+    }
+
+    public func markLocalMutationPending() {
+        mayHaveLocalDirtyWrites = true
+    }
+
+    public func suspendForBackgroundAppNap(localOnlyMode: Bool) async {
+        if !localOnlyMode && mayHaveLocalDirtyWrites && authSession != nil {
+            await pushDirtyFast(localOnlyMode: false)
+        }
+        stopLiveWakeStream()
+    }
 
     public static let maxInlineAttachmentBytes = 700_000
     public static let maxNtfyPayloadBytes = 3_800
@@ -684,6 +713,7 @@ public actor FirebaseCloudSyncService {
                     do {
                         let (asyncBytes, response) = try await self.liveStreamSession.bytes(for: req)
                         if let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) {
+                            await self.setLiveWakeStreamConnected(true)
                             for try await line in asyncBytes.lines {
                                 if Task.isCancelled { break }
                                 await self.handleLiveNtfyEnvelopeLine(
@@ -696,18 +726,24 @@ public actor FirebaseCloudSyncService {
                     } catch {
                         // Stream closed or timed out after idle keepalive window; reconnect after brief backoff
                     }
+                    await self.setLiveWakeStreamConnected(false)
                 }
 
                 if Task.isCancelled { break }
-                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                try? await Task.sleep(nanoseconds: 2_500_000_000)
             }
         }
+    }
+
+    private func setLiveWakeStreamConnected(_ connected: Bool) {
+        isLiveWakeStreamConnected = connected
     }
 
     public func stopLiveWakeStream() {
         liveWakeStreamTask?.cancel()
         liveWakeStreamTask = nil
         liveWakeStreamUid = nil
+        isLiveWakeStreamConnected = false
     }
 
     private func currentAuthSessionForUid(_ expectedUid: String) -> PersistedAuthSession? {
@@ -918,14 +954,16 @@ public actor FirebaseCloudSyncService {
         guard let current = authSession else { return }
         ensureLiveWakeStreamRunning(localOnlyMode: false)
 
-        // Flush any local dirty records if present (pushDirtyFast automatically pulls first if offline/stale)
-        if !isPushingFast && !isSyncing {
+        // Flush any local dirty records only when local mutations occurred (avoids scanning 8 SQLite tables while idle)
+        if mayHaveLocalDirtyWrites && !isPushingFast && !isSyncing {
             if let dirty = try? database.fetchDirtyBatch() {
                 let hasDirty = !dirty.tags.isEmpty || !dirty.areas.isEmpty || !dirty.projects.isEmpty
                     || !dirty.headings.isEmpty || !dirty.tasks.isEmpty || !dirty.checklistItems.isEmpty
                     || !dirty.attachments.isEmpty || !dirty.projectTemplates.isEmpty
                 if hasDirty {
                     await pushDirtyFast(localOnlyMode: false)
+                } else {
+                    mayHaveLocalDirtyWrites = false
                 }
             }
         }

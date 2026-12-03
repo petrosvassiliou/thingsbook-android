@@ -410,10 +410,11 @@ final class ThingsbookCoreTests: XCTestCase {
     // MARK: - 7. v2.0.0-beta.11 AppUpdateService Beta Channel, Stable Isolation & Version Bump
 
     func testAppUpdateServiceSemanticVersioningAndBetaIsolationV181() {
-        XCTAssertEqual(AppUpdateService.currentVersion, "3.10.1")
-        XCTAssertEqual(AppUpdateService.displayVersion, "3.10.1")
-        XCTAssertEqual(AppUpdateService.currentBuildNumber, 146)
+        XCTAssertEqual(AppUpdateService.currentVersion, "3.10.2")
+        XCTAssertEqual(AppUpdateService.displayVersion, "3.10.2")
+        XCTAssertEqual(AppUpdateService.currentBuildNumber, 147)
         XCTAssertFalse(AppUpdateService.currentVersionIsPrerelease)
+        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.10.2", current: "3.10.1"))
         XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.10.1", current: "3.10.0"))
         XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.10.0", current: "3.9.2"))
         XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.9.2", current: "3.9.1"))
@@ -8522,5 +8523,33 @@ final class ThingsbookCoreTests: XCTestCase {
         // Wrong key or tampered ciphertext must fail authentication
         let wrongKey = SymmetricKey(size: .bits256)
         XCTAssertThrowsError(try KeychainStore.decryptVaultEntries(encrypted, key: wrongKey))
+
+        // v3.10.2 App Nap & Wake-Stream-Aware Sync Polling Policy
+        XCTAssertNil(
+            FirebaseCloudSyncService.computeSyncPollIntervalNanoseconds(
+                isAppActive: false,
+                isWakeStreamHealthy: true
+            )
+        )
+        XCTAssertNil(
+            FirebaseCloudSyncService.computeSyncPollIntervalNanoseconds(
+                isAppActive: false,
+                isWakeStreamHealthy: false
+            )
+        )
+        XCTAssertEqual(
+            FirebaseCloudSyncService.computeSyncPollIntervalNanoseconds(
+                isAppActive: true,
+                isWakeStreamHealthy: true
+            ),
+            60_000_000_000
+        )
+        XCTAssertEqual(
+            FirebaseCloudSyncService.computeSyncPollIntervalNanoseconds(
+                isAppActive: true,
+                isWakeStreamHealthy: false
+            ),
+            5_000_000_000
+        )
     }
 }

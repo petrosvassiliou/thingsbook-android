@@ -399,11 +399,14 @@ public final class ThingsbookStore: ObservableObject {
     private var googleCalendarDebounceTask: Task<Void, Never>?
     private var isApplyingGoogleCalendarPull: Bool = false
     private var backgroundSyncTask: Task<Void, Never>?
+    private var backgroundAppNapSuspendTask: Task<Void, Never>?
     private var updateDownloadTask: Task<Void, Never>?
     private var backgroundUpdateCheckTask: Task<Void, Never>?
     private var installImmediatelyWhenStaged = false
     private var appActivationObserver: NSObjectProtocol?
+    private var appDeactivationObserver: NSObjectProtocol?
     private var workspaceWakeObserver: NSObjectProtocol?
+    private var workspaceSleepObserver: NSObjectProtocol?
     private var appTerminateObserver: NSObjectProtocol?
     private var externalDbMutationObserver: NSObjectProtocol?
     private var dbMutationObserverId: UUID?
@@ -605,6 +608,7 @@ public final class ThingsbookStore: ObservableObject {
         db.onMutation = { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self else { return }
+                Task { await self.cloudSync.markLocalMutationPending() }
                 self.reloadSnapshot()
                 self.scheduleCloudSyncDebounced()
             }
@@ -3504,9 +3508,18 @@ public final class ThingsbookStore: ObservableObject {
 
     private func scheduleFocusTickTimer() {
         focusTimerCancellable?.invalidate()
-        focusTimerCancellable = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+        let timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
-                guard let self, var ft = self.focusTimer, !ft.isPaused else { return }
+                guard let self, var ft = self.focusTimer else {
+                    self?.focusTimerCancellable?.invalidate()
+                    self?.focusTimerCancellable = nil
+                    return
+                }
+                guard !ft.isPaused else {
+                    self.focusTimerCancellable?.invalidate()
+                    self.focusTimerCancellable = nil
+                    return
+                }
                 if !ft.isBreakMode {
                     ft.sessionFocusedSeconds += 1
                 }
@@ -3525,6 +3538,8 @@ public final class ThingsbookStore: ObservableObject {
                 }
             }
         }
+        timer.tolerance = 0.15
+        focusTimerCancellable = timer
     }
 
     public func startFocusTimer(for task: TaskItem) {
@@ -3609,6 +3624,12 @@ public final class ThingsbookStore: ObservableObject {
         guard var ft = focusTimer else { return }
         ft.isPaused.toggle()
         focusTimer = ft
+        if ft.isPaused {
+            focusTimerCancellable?.invalidate()
+            focusTimerCancellable = nil
+        } else {
+            scheduleFocusTickTimer()
+        }
     }
 
     public func addFiveMinutesToFocusTimer() {
@@ -4154,22 +4175,48 @@ public final class ThingsbookStore: ObservableObject {
                 await self?.tickCalendarClockAndRolloverIfNeeded(forceCalendarReload: true)
             }
         }
-
-        midnightTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                await self?.tickCalendarClockAndRolloverIfNeeded(forceCalendarReload: false)
-            }
-        }
+        startCoalescedCalendarClockIfNeeded()
     }
 
-    private func setupCloudSyncLifecycleObservers() {
-        backgroundSyncTask?.cancel()
+    private func startCoalescedCalendarClockIfNeeded() {
+        guard midnightTimer == nil else { return }
+        guard NSApplication.shared.isActive, preferences.calendarEventsEnabled else { return }
+        let timer = Timer.scheduledTimer(withTimeInterval: 60.0, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                guard NSApplication.shared.isActive else {
+                    self.stopCoalescedCalendarClock()
+                    return
+                }
+                await self.tickCalendarClockAndRolloverIfNeeded(forceCalendarReload: false)
+            }
+        }
+        timer.tolerance = 12.0
+        midnightTimer = timer
+    }
+
+    private func stopCoalescedCalendarClock() {
+        midnightTimer?.invalidate()
+        midnightTimer = nil
+    }
+
+    private func startActiveSyncLoopIfNeeded() {
+        guard backgroundSyncTask == nil else { return }
         backgroundSyncTask = Task { [weak self] in
             while !Task.isCancelled {
+                guard let self else { break }
                 let isAppActive = await MainActor.run { NSApplication.shared.isActive }
-                let intervalNs: UInt64 = isAppActive ? 1_800_000_000 : 8_000_000_000
+                let streamHealthy = await self.cloudSync.isWakeStreamHealthy
+                guard let intervalNs = FirebaseCloudSyncService.computeSyncPollIntervalNanoseconds(
+                    isAppActive: isAppActive,
+                    isWakeStreamHealthy: streamHealthy
+                ) else {
+                    break
+                }
                 try? await Task.sleep(nanoseconds: intervalNs)
-                guard !Task.isCancelled, let self else { break }
+                guard !Task.isCancelled else { break }
+                let stillActive = await MainActor.run { NSApplication.shared.isActive }
+                guard stillActive else { break }
                 let localOnly = await MainActor.run { self.preferences.localOnlyDbMode }
                 if localOnly {
                     await self.cloudSync.stopLiveWakeStream()
@@ -4179,7 +4226,38 @@ public final class ThingsbookStore: ObservableObject {
                     await self.cloudSync.checkRemotePulseAndSyncIfNeeded(localOnlyMode: false)
                 }
             }
+            await MainActor.run { [weak self] in
+                self?.backgroundSyncTask = nil
+            }
         }
+    }
+
+    private func stopActiveSyncLoop() {
+        backgroundSyncTask?.cancel()
+        backgroundSyncTask = nil
+    }
+
+    public func wakeSyncOnInteractiveSurfaceAppear() {
+        if let primary = primaryStore {
+            primary.wakeSyncOnInteractiveSurfaceAppear()
+            return
+        }
+        backgroundAppNapSuspendTask?.cancel()
+        backgroundAppNapSuspendTask = nil
+        startCoalescedCalendarClockIfNeeded()
+        startActiveSyncLoopIfNeeded()
+        guard !preferences.localOnlyDbMode else { return }
+        Task { [weak self] in
+            guard let self else { return }
+            if await self.cloudSync.isAuthenticated {
+                await self.cloudSync.ensureLiveWakeStreamRunning(localOnlyMode: false)
+                await self.cloudSync.pullIncrementalDeltasOnly(localOnlyMode: false)
+            }
+        }
+    }
+
+    private func setupCloudSyncLifecycleObservers() {
+        startActiveSyncLoopIfNeeded()
 
         appActivationObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didBecomeActiveNotification,
@@ -4188,6 +4266,10 @@ public final class ThingsbookStore: ObservableObject {
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self else { return }
+                self.backgroundAppNapSuspendTask?.cancel()
+                self.backgroundAppNapSuspendTask = nil
+                self.startCoalescedCalendarClockIfNeeded()
+                self.startActiveSyncLoopIfNeeded()
                 await self.tickCalendarClockAndRolloverIfNeeded(forceCalendarReload: true)
                 let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
                 if self.googleCalendarConfig.isConnected,
@@ -4204,6 +4286,42 @@ public final class ThingsbookStore: ObservableObject {
             }
         }
 
+        appDeactivationObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didResignActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.stopCoalescedCalendarClock()
+                self.stopActiveSyncLoop()
+                self.backgroundAppNapSuspendTask?.cancel()
+                let localOnly = self.preferences.localOnlyDbMode
+                self.backgroundAppNapSuspendTask = Task { [weak self] in
+                    try? await Task.sleep(nanoseconds: 15_000_000_000)
+                    guard !Task.isCancelled, let self else { return }
+                    let becameActiveAgain = await MainActor.run { NSApplication.shared.isActive }
+                    guard !becameActiveAgain else { return }
+                    await self.cloudSync.suspendForBackgroundAppNap(localOnlyMode: localOnly)
+                }
+            }
+        }
+
+        workspaceSleepObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.willSleepNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.backgroundAppNapSuspendTask?.cancel()
+                self.stopCoalescedCalendarClock()
+                self.stopActiveSyncLoop()
+                let localOnly = self.preferences.localOnlyDbMode
+                await self.cloudSync.suspendForBackgroundAppNap(localOnlyMode: localOnly)
+            }
+        }
+
         workspaceWakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification,
             object: nil,
@@ -4212,6 +4330,9 @@ public final class ThingsbookStore: ObservableObject {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 await self.tickCalendarClockAndRolloverIfNeeded(forceCalendarReload: true)
+                guard NSApplication.shared.isActive else { return }
+                self.startCoalescedCalendarClockIfNeeded()
+                self.startActiveSyncLoopIfNeeded()
                 let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
                 if self.googleCalendarConfig.isConnected,
                    self.googleCalendarConfig.syncEnabled,

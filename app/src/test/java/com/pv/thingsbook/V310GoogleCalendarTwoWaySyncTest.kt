@@ -215,7 +215,27 @@ class V310GoogleCalendarTwoWaySyncTest {
                 assertTrue("Missing $key in $folder/strings.xml", xml.contains("""name="$key""""))
             }
         }
-        assertEquals("3.10.1", BuildConfig.VERSION_NAME)
-        assertEquals(146, BuildConfig.VERSION_CODE)
+        assertEquals("3.10.2", BuildConfig.VERSION_NAME)
+        assertEquals(147, BuildConfig.VERSION_CODE)
+
+        // v3.10.2 Energy Efficiency Scheduling Policies
+        assertEquals(
+            180_000L,
+            com.pv.thingsbook.data.repository.SyncRepository.computeForegroundSafetyPollIntervalMs(isLiveFirebase = true)
+        )
+        assertEquals(
+            20_000L,
+            com.pv.thingsbook.data.repository.SyncRepository.computeForegroundSafetyPollIntervalMs(isLiveFirebase = false)
+        )
+        val noonMs = LocalDate.of(2026, 12, 4).atTime(12, 0).atZone(berlinZone).toInstant().toEpochMilli()
+        assertEquals(
+            3_600_000L,
+            com.pv.thingsbook.ui.viewmodel.ThingsbookViewModel.computeNextRolloverSleepMs(noonMs, berlinZone)
+        )
+        val fiveSecsBeforeMidnight = LocalDate.of(2026, 12, 4).atTime(23, 59, 55).atZone(berlinZone).toInstant().toEpochMilli()
+        assertEquals(
+            5_050L,
+            com.pv.thingsbook.ui.viewmodel.ThingsbookViewModel.computeNextRolloverSleepMs(fiveSecsBeforeMidnight, berlinZone)
+        )
     }
 }

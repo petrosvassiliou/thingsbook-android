@@ -181,6 +181,11 @@ class SyncRepository @Inject constructor(
     private var listenerReconnectJob: Job? = null
     private var fastPushCoalesceJob: Job? = null
     private var incrementalPullJob: Job? = null
+    private var backgroundSuspendJob: Job? = null
+    @Volatile
+    private var isAppInForeground: Boolean = true
+    @Volatile
+    private var activeRealtimeSession: Triple<String, String, String?>? = null
     @Volatile
     private var pendingFastPush: Boolean = false
     @Volatile
@@ -243,6 +248,7 @@ class SyncRepository @Inject constructor(
             }
         }
         if (localOnly) {
+            activeRealtimeSession = null
             detachRealtimeDeltaListeners()
             _syncStatus.value = CloudSyncStatus.OFFLINE
         }
@@ -721,6 +727,8 @@ class SyncRepository @Inject constructor(
     }
 
     suspend fun signOutAccount() {
+        activeRealtimeSession = null
+        backgroundSuspendJob?.cancel()
         detachRealtimeDeltaListeners()
         lastNtfyMessageIdByTopic.clear()
         runCatching { firebaseAuth.signOut() }
@@ -1889,13 +1897,15 @@ class SyncRepository @Inject constructor(
         email: String? = null
     ) {
         if (isLocalOnlyDbModeEnabled()) return
+        activeRealtimeSession = Triple(userId, channelTopic, email)
+        if (!isAppInForeground) return
         detachRealtimeDeltaListeners()
 
-        val pollIntervalMs = if (isLiveFirebaseConfigured()) 25_000L else 15_000L
+        val pollIntervalMs = computeForegroundSafetyPollIntervalMs(isLiveFirebaseConfigured())
         realtimeCloudPollJob = scope.launch {
-            while (isActive) {
+            while (isActive && isAppInForeground) {
                 delay(pollIntervalMs)
-                if (isLocalOnlyDbModeEnabled()) break
+                if (!isAppInForeground || isLocalOnlyDbModeEnabled()) break
                 syncBidirectionalDeltas()
             }
         }
@@ -2691,6 +2701,36 @@ class SyncRepository @Inject constructor(
         }
     }
 
+    fun onAppEnteredForeground() {
+        isAppInForeground = true
+        backgroundSuspendJob?.cancel()
+        backgroundSuspendJob = null
+        if (isLocalOnlyDbModeEnabled()) return
+        val session = activeRealtimeSession ?: return
+        if (realtimeCloudPollJob == null) {
+            startRealtimeMultiDeviceSync(session.first, session.second, session.third)
+            scope.launch {
+                runCatchingCancellable { syncBidirectionalDeltas() }
+            }
+        }
+    }
+
+    fun onAppEnteredBackground() {
+        isAppInForeground = false
+        backgroundSuspendJob?.cancel()
+        backgroundSuspendJob = scope.launch {
+            delay(BACKGROUND_SYNC_SUSPEND_GRACE_MS)
+            if (isAppInForeground) return@launch
+            if (!isLocalOnlyDbModeEnabled()) {
+                val uid = activeRealtimeSession?.first
+                if (!uid.isNullOrBlank()) {
+                    runCatchingCancellable { pushDirtyRecordsToFirestore(uid, markAsSynced = true) }
+                }
+            }
+            detachRealtimeDeltaListeners()
+        }
+    }
+
     fun detachRealtimeDeltaListeners() {
         runCatching { realtimeCloudPollJob?.cancel() }
         realtimeCloudPollJob = null
@@ -2963,6 +3003,10 @@ class SyncRepository @Inject constructor(
         const val OFFLINE_COMMIT_RESTAMP_THRESHOLD_MS = 30_000L
         const val MAX_NTFY_CHUNK_BYTES = 3800
         const val FAST_PUSH_COALESCE_MS = 35L
+        const val BACKGROUND_SYNC_SUSPEND_GRACE_MS = 15_000L
+
+        fun computeForegroundSafetyPollIntervalMs(isLiveFirebase: Boolean): Long =
+            if (isLiveFirebase) 180_000L else 20_000L
 
         val SYNC_COLLECTION_NAMES = listOf(
             "tags",

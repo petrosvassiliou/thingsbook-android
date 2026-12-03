@@ -1484,11 +1484,13 @@ public final class ThingsMacTooltipController {
 
     private func ensureWatchdogRunning() {
         guard watchdogTimer == nil else { return }
-        watchdogTimer = Timer.scheduledTimer(withTimeInterval: 0.10, repeats: true) { [weak self] _ in
+        let timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 self?.watchdogTick()
             }
         }
+        timer.tolerance = 0.08
+        watchdogTimer = timer
     }
 
     private func stopWatchdogIfIdle() {

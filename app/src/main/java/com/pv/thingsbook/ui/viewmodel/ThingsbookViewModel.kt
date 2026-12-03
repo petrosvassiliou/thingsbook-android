@@ -1,8 +1,10 @@
 package com.pv.thingsbook.ui.viewmodel
 
 import android.app.Activity
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Log
@@ -4569,7 +4571,7 @@ class ThingsbookViewModel @Inject constructor(
                         sessionFocusedSeconds = nextFocusedSeconds
                     )
                     _focusTimerState.value = updated
-                    if (nextRemaining % 15 == 0 || nextRemaining <= 5) {
+                    if (nextRemaining % 60 == 0) {
                         reminderScheduler.showOrUpdateFocusTimerNotification(
                             taskId = updated.taskId,
                             taskTitle = updated.taskTitle,
@@ -4588,6 +4590,12 @@ class ThingsbookViewModel @Inject constructor(
         val current = _focusTimerState.value ?: return
         val next = current.copy(isPaused = !current.isPaused)
         _focusTimerState.value = next
+        if (next.isPaused) {
+            focusTimerJob?.cancel()
+            focusTimerJob = null
+        } else {
+            startFocusTimerTicker()
+        }
         reminderScheduler.showOrUpdateFocusTimerNotification(
             taskId = next.taskId,
             taskTitle = next.taskTitle,
@@ -5886,6 +5894,62 @@ class ThingsbookViewModel @Inject constructor(
         }
     }
 
+    private var midnightRolloverJob: Job? = null
+    private var dateChangeReceiver: BroadcastReceiver? = null
+
+    private suspend fun checkDayRolloverAndCalendarRefresh() {
+        val changed = runCatchingCancellable {
+            repository.refreshCurrentDayAndRollover()
+        }.getOrDefault(false)
+        if (changed) {
+            runCatching {
+                com.pv.thingsbook.ui.widget.ThingsbookWidgetProvider.refreshAllWidgets(appContext)
+            }
+            if (_calendarEventsEnabled.value && deviceCalendarRepository.hasCalendarPermission()) {
+                refreshCalendarEventsOnly()
+            }
+        } else if (_calendarEventsEnabled.value) {
+            prunePastCalendarEventsInMemory()
+        }
+    }
+
+    private fun startForegroundMidnightWatcher() {
+        if (midnightRolloverJob?.isActive == true) return
+        midnightRolloverJob = safeVmScope.launch {
+            while (true) {
+                val sleepMs = computeNextRolloverSleepMs(System.currentTimeMillis())
+                delay(sleepMs)
+                checkDayRolloverAndCalendarRefresh()
+            }
+        }
+    }
+
+    fun onAppForegroundChanged(inForeground: Boolean) {
+        if (inForeground) {
+            startForegroundMidnightWatcher()
+            safeVmScope.launch {
+                checkDayRolloverAndCalendarRefresh()
+                val nowMs = System.currentTimeMillis()
+                val gcal = _googleCalendarConfig.value
+                if (gcal.isConnected && gcal.syncEnabled && nowMs - gcal.lastSyncedAt >= 45_000L) {
+                    syncGoogleCalendarNow(silent = true)
+                }
+            }
+        } else {
+            midnightRolloverJob?.cancel()
+            midnightRolloverJob = null
+        }
+    }
+
+    override fun onCleared() {
+        midnightRolloverJob?.cancel()
+        dateChangeReceiver?.let { receiver ->
+            runCatching { appContext.unregisterReceiver(receiver) }
+        }
+        dateChangeReceiver = null
+        super.onCleared()
+    }
+
     // endregion
 
     init {
@@ -5933,32 +5997,21 @@ class ThingsbookViewModel @Inject constructor(
                     }
                 }
         }
-        // Automatic 00:00 Midnight Rollover Watcher while the app is running
-        safeVmScope.launch {
-            while (true) {
-                val zone = ZoneId.systemDefault()
-                val nowMillis = System.currentTimeMillis()
-                val nextMidnightMillis = LocalDate.now(zone)
-                    .plusDays(1)
-                    .atStartOfDay(zone)
-                    .toInstant()
-                    .toEpochMilli() + 50L
-                val msUntilMidnight = (nextMidnightMillis - nowMillis).coerceAtLeast(1_000L)
-                delay(minOf(msUntilMidnight, 15_000L))
-                val changed = runCatchingCancellable {
-                    repository.refreshCurrentDayAndRollover()
-                }.getOrDefault(false)
-                if (changed) {
-                    runCatching {
-                        com.pv.thingsbook.ui.widget.ThingsbookWidgetProvider.refreshAllWidgets(appContext)
-                    }
-                    if (_calendarEventsEnabled.value && deviceCalendarRepository.hasCalendarPermission()) {
-                        refreshCalendarEventsOnly()
-                    }
-                } else if (_calendarEventsEnabled.value) {
-                    prunePastCalendarEventsInMemory()
+        // Event-driven 00:00 Midnight & Timezone Rollover Watcher (sleeps until actual midnight while foregrounded; 0 background wakeups)
+        startForegroundMidnightWatcher()
+        runCatching {
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_DATE_CHANGED)
+                addAction(Intent.ACTION_TIME_CHANGED)
+                addAction(Intent.ACTION_TIMEZONE_CHANGED)
+            }
+            val receiver = object : BroadcastReceiver() {
+                override fun onReceive(context: Context?, intent: Intent?) {
+                    safeVmScope.launch { checkDayRolloverAndCalendarRefresh() }
                 }
             }
+            ContextCompat.registerReceiver(appContext, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+            dateChangeReceiver = receiver
         }
         safeVmScope.launch {
             if (_autoCheckUpdatesEnabled.value) {
@@ -6023,6 +6076,19 @@ class ThingsbookViewModel @Inject constructor(
         private const val PREF_WHEN_END_DATE_MODE = "when_end_date_mode"
         private const val PREF_AREA_VIEW_MODES_JSON = "area_view_modes_json"
         private const val UPCOMING_CALENDAR_HORIZON_DAYS = 30L
+
+        fun computeNextRolloverSleepMs(
+            nowMillis: Long,
+            zone: ZoneId = ZoneId.systemDefault()
+        ): Long {
+            val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+            val nextMidnightMillis = today
+                .plusDays(1)
+                .atStartOfDay(zone)
+                .toInstant()
+                .toEpochMilli() + 50L
+            return (nextMidnightMillis - nowMillis).coerceIn(1_000L, 3_600_000L)
+        }
     }
 }
 

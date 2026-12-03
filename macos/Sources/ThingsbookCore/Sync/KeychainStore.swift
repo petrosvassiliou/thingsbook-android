@@ -26,23 +26,27 @@ public enum KeychainStore {
         lock.lock()
         defer { lock.unlock() }
 
+        let hadVaultBefore = FileManager.default.fileExists(atPath: vaultFileURL().path)
         var entries = loadVaultLocked()
         entries[account] = value
         persistVaultLocked(entries)
         UserDefaults.standard.removeObject(forKey: "tb_kc_fallback_\(account)")
-        deleteLegacyKeychainItemSilently(account: account)
+        if !hadVaultBefore {
+            deleteLegacyKeychainItemSilently(account: account)
+        }
     }
 
     public static func loadString(account: String) -> String? {
         lock.lock()
         defer { lock.unlock() }
 
+        let vaultExists = FileManager.default.fileExists(atPath: vaultFileURL().path)
         var entries = loadVaultLocked()
         if let existing = entries[account], !existing.isEmpty {
             return existing
         }
 
-        if let migrated = migrateLegacyItemLocked(account: account) {
+        if !vaultExists, let migrated = migrateLegacyItemLocked(account: account) {
             entries[account] = migrated
             persistVaultLocked(entries)
             return migrated
@@ -55,12 +59,15 @@ public enum KeychainStore {
         lock.lock()
         defer { lock.unlock() }
 
+        let vaultExists = FileManager.default.fileExists(atPath: vaultFileURL().path)
         var entries = loadVaultLocked()
         if entries.removeValue(forKey: account) != nil {
             persistVaultLocked(entries)
         }
         UserDefaults.standard.removeObject(forKey: "tb_kc_fallback_\(account)")
-        deleteLegacyKeychainItemSilently(account: account)
+        if !vaultExists {
+            deleteLegacyKeychainItemSilently(account: account)
+        }
     }
 
     // MARK: - Testable AES-256-GCM Vault Codec

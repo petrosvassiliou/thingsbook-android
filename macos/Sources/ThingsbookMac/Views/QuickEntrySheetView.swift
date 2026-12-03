@@ -313,6 +313,9 @@ public struct QuickEntrySheetView: View {
             }
         }
         .onAppear {
+            if isMenuBarPopover {
+                store.wakeSyncOnInteractiveSurfaceAppear()
+            }
             syncPrefillAndContext()
             titleFocused = true
         }

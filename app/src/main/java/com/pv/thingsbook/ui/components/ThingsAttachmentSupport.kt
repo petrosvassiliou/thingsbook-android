@@ -14,6 +14,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -38,6 +39,7 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -364,6 +366,27 @@ fun openAttachmentExternally(context: Context, attachment: TaskAttachment) {
     }
 }
 
+fun shareAttachmentExternally(context: Context, attachment: TaskAttachment) {
+    runCatching {
+        val file = SyncRepository.resolveVerifiedAttachmentFile(context.filesDir, attachment.localRelativePath)
+        if (!file.exists() || !file.isFile) return
+        val contentUri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            file
+        )
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = attachment.mimeType.ifBlank { "*/*" }
+            putExtra(Intent.EXTRA_STREAM, contentUri)
+            putExtra(Intent.EXTRA_SUBJECT, attachment.fileName)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(shareIntent, attachment.fileName).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        })
+    }
+}
+
 @Composable
 fun TaskAttachmentsStrip(
     attachments: List<TaskAttachment>,
@@ -453,19 +476,43 @@ fun TaskAttachmentsStrip(
         }
 
         if (attachments.isNotEmpty()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                attachments.forEach { attachment ->
-                    AttachmentThumbnailCard(
-                        attachment = attachment,
-                        onClick = { previewAttachment = attachment },
-                        onDelete = { onDeleteAttachment(attachment.id) }
-                    )
+            val imageAttachments = attachments.filter { it.isImage }
+            val documentAttachments = attachments.filterNot { it.isImage }
+
+            if (imageAttachments.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = if (documentAttachments.isNotEmpty()) 6.dp else 0.dp)
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    imageAttachments.forEach { imgAttachment ->
+                        InlineImageAttachmentCard(
+                            attachment = imgAttachment,
+                            onClick = { previewAttachment = imgAttachment },
+                            onDelete = { onDeleteAttachment(imgAttachment.id) }
+                        )
+                    }
+                }
+            }
+
+            if (documentAttachments.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    documentAttachments.forEach { attachment ->
+                        AttachmentThumbnailCard(
+                            attachment = attachment,
+                            onClick = { previewAttachment = attachment },
+                            onDelete = { onDeleteAttachment(attachment.id) }
+                        )
+                    }
                 }
             }
         }
@@ -481,6 +528,95 @@ fun TaskAttachmentsStrip(
                 previewAttachment = null
             }
         )
+    }
+}
+
+@Composable
+private fun InlineImageAttachmentCard(
+    attachment: TaskAttachment,
+    onClick: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val context = LocalContext.current
+    val colors = ThingsTheme.colors
+    var previewBitmap by remember(attachment.id, attachment.localRelativePath) { mutableStateOf<ImageBitmap?>(null) }
+
+    LaunchedEffect(attachment.id, attachment.localRelativePath) {
+        previewBitmap = withContext(Dispatchers.IO) {
+            runCatching {
+                val file = SyncRepository.resolveVerifiedAttachmentFile(
+                    context.filesDir,
+                    attachment.localRelativePath
+                )
+                if (!file.exists() || !file.isFile) return@runCatching null
+                decodeSampledFileWithExif(file, reqWidth = 360, reqHeight = 240)?.asImageBitmap()
+            }.getOrNull()
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .width(146.dp)
+            .height(94.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(colors.tagPillBg)
+            .border(0.6.dp, colors.secondaryText.copy(alpha = 0.22f), RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+    ) {
+        val bmp = previewBitmap
+        if (bmp != null) {
+            Image(
+                bitmap = bmp,
+                contentDescription = attachment.fileName,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Icon(
+                imageVector = Icons.Outlined.Image,
+                contentDescription = attachment.fileName,
+                tint = colors.thingsBlue,
+                modifier = Modifier
+                    .size(24.dp)
+                    .align(Alignment.Center)
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .background(Color.Black.copy(alpha = 0.55f))
+                .padding(horizontal = 7.dp, vertical = 3.dp)
+        ) {
+            Text(
+                text = attachment.fileName,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Surface(
+            shape = CircleShape,
+            color = Color.Black.copy(alpha = 0.55f),
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(4.dp)
+                .size(22.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onDelete)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Outlined.Close,
+                    contentDescription = stringResource(R.string.attachment_remove),
+                    tint = Color.White,
+                    modifier = Modifier.size(13.dp)
+                )
+            }
+        }
     }
 }
 
@@ -720,6 +856,15 @@ private fun AttachmentFullScreenPreviewDialog(
                         }
 
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            ThingsHoverTooltip(text = stringResource(R.string.v39_attachment_share)) {
+                                IconButton(onClick = { shareAttachmentExternally(context, attachment) }) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Share,
+                                        contentDescription = stringResource(R.string.v39_attachment_share),
+                                        tint = colors.thingsBlue
+                                    )
+                                }
+                            }
                             ThingsHoverTooltip(text = stringResource(R.string.attachment_open_external)) {
                                 IconButton(onClick = { openAttachmentExternally(context, attachment) }) {
                                     Icon(
@@ -757,6 +902,19 @@ private fun AttachmentFullScreenPreviewDialog(
                             .fillMaxWidth()
                             .background(Color.Black.copy(alpha = 0.05f))
                             .pointerInput(attachment.id, currentPdfPage) {
+                                detectTapGestures(
+                                    onDoubleTap = {
+                                        if (scale > 1.05f) {
+                                            scale = 1f
+                                            offsetX = 0f
+                                            offsetY = 0f
+                                        } else {
+                                            scale = 2.4f
+                                        }
+                                    }
+                                )
+                            }
+                            .pointerInput(attachment.id, currentPdfPage, "pinch") {
                                 detectTransformGestures { _, pan, zoom, _ ->
                                     val newScale = (scale * zoom).coerceIn(1f, 4f)
                                     scale = newScale

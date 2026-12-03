@@ -409,12 +409,12 @@ final class ThingsbookCoreTests: XCTestCase {
     // MARK: - 7. v2.0.0-beta.11 AppUpdateService Beta Channel, Stable Isolation & Version Bump
 
     func testAppUpdateServiceSemanticVersioningAndBetaIsolationV181() {
-        XCTAssertEqual(AppUpdateService.currentVersion, "3.8.1")
-        XCTAssertEqual(AppUpdateService.displayVersion, "3.8.1")
-        XCTAssertEqual(AppUpdateService.currentBuildNumber, 141)
+        XCTAssertEqual(AppUpdateService.currentVersion, "3.9.0")
+        XCTAssertEqual(AppUpdateService.displayVersion, "3.9.0")
+        XCTAssertEqual(AppUpdateService.currentBuildNumber, 142)
         XCTAssertFalse(AppUpdateService.currentVersionIsPrerelease)
-        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.8.1", current: "3.8.0"))
-        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.8.1", current: "3.7.2"))
+        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.9.0", current: "3.8.1"))
+        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.9.0", current: "3.8.0"))
         XCTAssertFalse(AppUpdateService.resolveEffectiveIncludeBeta(requested: false))
         XCTAssertTrue(AppUpdateService.resolveEffectiveIncludeBeta(requested: true))
         XCTAssertFalse(AppUpdateService.isSemanticNewer(remote: "3.0.0-beta.19", current: "2.5.0", includeBeta: false))
@@ -8157,6 +8157,73 @@ final class ThingsbookCoreTests: XCTestCase {
                 "v38_gtasks_import_one_btn",
                 "v38_gtasks_skip_btn",
                 "v38_gtasks_imported_toast"
+            ] {
+                XCTAssertNotEqual(ThingsStrings.shared.text(key, lang: lang), key)
+            }
+        }
+    }
+
+    // MARK: - v3.9.0 Capture Everywhere, Menu Bar Mini-Today, & Quick Look Tests
+
+    func testV390AppleRemindersShareExtensionMenuBarAndQuickLook() throws {
+        let rawCandidates = [
+            AppleReminderCandidate(
+                id: "rem-1",
+                listId: "list-siri",
+                listTitle: "Reminders",
+                title: "Call tax advisor",
+                notes: "Bring Q4 receipt summary",
+                urlString: "https://example.com/tax",
+                dueEpochMillis: 1_798_000_000_000
+            ),
+            AppleReminderCandidate(
+                id: "rem-already-imported",
+                listId: "list-siri",
+                title: "Already imported"
+            ),
+            AppleReminderCandidate(
+                id: "rem-empty",
+                listId: "list-siri",
+                title: "   ",
+                notes: ""
+            )
+        ]
+
+        let filtered = AppleRemindersService.filterAndNormalizeCandidates(
+            rawCandidates,
+            excludedIds: ["rem-already-imported"]
+        )
+        XCTAssertEqual(filtered.count, 1)
+        XCTAssertEqual(filtered[0].id, "rem-1")
+        XCTAssertTrue(filtered[0].composedMarkdownNotes.contains("Bring Q4 receipt summary"))
+        XCTAssertTrue(filtered[0].composedMarkdownNotes.contains("[🔗 https://example.com/tax](https://example.com/tax)"))
+
+        let macosRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let shareExtSource = try String(
+            contentsOf: macosRoot.appendingPathComponent("Sources/ThingsbookShare/ThingsbookShareExtension.swift"),
+            encoding: .utf8
+        )
+        let shareInfoPlist = try String(
+            contentsOf: macosRoot.appendingPathComponent("Resources/ShareInfo.plist"),
+            encoding: .utf8
+        )
+        XCTAssertTrue(shareExtSource.contains("@objc(ThingsbookShareViewController)"))
+        XCTAssertTrue(shareInfoPlist.contains("com.apple.share-services"))
+        XCTAssertTrue(shareInfoPlist.contains("com.thingsbook.macos.share"))
+
+        for lang in [AppLanguage.en, .de, .fr, .it, .es] {
+            for key in [
+                "v39_reminders_title",
+                "v39_reminders_enable_btn",
+                "v39_reminders_inbox_banner_title",
+                "v39_share_ext_title",
+                "v39_menubar_tab_today",
+                "v39_menubar_tab_capture",
+                "v39_quicklook_space_hint",
+                "v39_attachment_share"
             ] {
                 XCTAssertNotEqual(ThingsStrings.shared.text(key, lang: lang), key)
             }

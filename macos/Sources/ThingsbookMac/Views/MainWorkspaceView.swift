@@ -503,6 +503,15 @@ public struct MainWorkspaceView: View {
                     NotificationCenter.default.post(name: .thingsbookDismissTaskModal, object: nil)
                     return nil
                 }
+                if event.keyCode == 49 && cleanMods.isEmpty,
+                   !(NSApp.keyWindow?.firstResponder is NSText),
+                   let expId = store.expandedTaskId,
+                   let expTask = store.task(byId: expId),
+                   !expTask.attachments.isEmpty {
+                    if MacQuickLookCoordinator.shared.toggleQuickLook(attachments: expTask.attachments, database: store.database) {
+                        return nil
+                    }
+                }
                 let cmdMods = event.modifierFlags.intersection([.command, .option, .control])
                 if (event.keyCode == 36 || event.keyCode == 76) && cmdMods == [.command] {
                     NotificationCenter.default.post(name: .thingsbookDismissTaskModal, object: nil)
@@ -556,9 +565,17 @@ public struct MainWorkspaceView: View {
 
                 if store.selectedTaskIds.count == 1 {
                     let blockingMods = event.modifierFlags.intersection([.command, .option, .control])
-                    if blockingMods.isEmpty && (event.keyCode == 36 || event.keyCode == 76 || event.keyCode == 49) {
-                        if let selectedId = store.selectedTaskIds.first,
-                           store.task(byId: selectedId) != nil {
+                    if blockingMods.isEmpty, let selectedId = store.selectedTaskIds.first,
+                       let selectedTask = store.task(byId: selectedId) {
+                        if event.keyCode == 49 && !selectedTask.attachments.isEmpty {
+                            if MacQuickLookCoordinator.shared.toggleQuickLook(
+                                attachments: selectedTask.attachments,
+                                database: store.database
+                            ) {
+                                return nil
+                            }
+                        }
+                        if event.keyCode == 36 || event.keyCode == 76 || event.keyCode == 49 {
                             store.openTaskModal(selectedId)
                             return nil
                         }

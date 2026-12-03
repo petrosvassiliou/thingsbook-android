@@ -27,6 +27,8 @@ import com.pv.thingsbook.data.external.ExternalExportFormat
 import com.pv.thingsbook.data.external.ExternalProjectCodec
 import com.pv.thingsbook.data.local.ThingsDatabase
 import com.pv.thingsbook.data.notifications.DailyDigestConfig
+import com.pv.thingsbook.data.notifications.FocusNotificationActionBus
+import com.pv.thingsbook.data.notifications.FocusNotificationCommand
 import com.pv.thingsbook.data.notifications.ReminderScheduler
 import com.pv.thingsbook.data.remote.GoogleTaskCandidate
 import com.pv.thingsbook.data.remote.GoogleTaskListInfo
@@ -4469,7 +4471,14 @@ class ThingsbookViewModel @Inject constructor(
                 repository.setTaskInProgress(taskId, true)
             }
         }
-        reminderScheduler.showOrUpdateFocusTimerNotification(taskId, taskTitle, totalSecs, false)
+        reminderScheduler.showOrUpdateFocusTimerNotification(
+            taskId = taskId,
+            taskTitle = taskTitle,
+            remainingSeconds = totalSecs,
+            isPaused = false,
+            totalSeconds = totalSecs,
+            isBreakMode = false
+        )
         startFocusTimerTicker()
     }
 
@@ -4489,10 +4498,12 @@ class ThingsbookViewModel @Inject constructor(
         )
         _focusTimerState.value = breakState
         reminderScheduler.showOrUpdateFocusTimerNotification(
-            breakState.taskId,
-            breakState.taskTitle,
-            breakSeconds,
-            false
+            taskId = breakState.taskId,
+            taskTitle = breakState.taskTitle,
+            remainingSeconds = breakSeconds,
+            isPaused = false,
+            totalSeconds = breakSeconds,
+            isBreakMode = true
         )
         startFocusTimerTicker()
     }
@@ -4531,12 +4542,14 @@ class ThingsbookViewModel @Inject constructor(
                         sessionFocusedSeconds = nextFocusedSeconds
                     )
                     _focusTimerState.value = updated
-                    if (nextRemaining % 5 == 0 || nextRemaining <= 10) {
+                    if (nextRemaining % 15 == 0 || nextRemaining <= 5) {
                         reminderScheduler.showOrUpdateFocusTimerNotification(
-                            updated.taskId,
-                            updated.taskTitle,
-                            updated.remainingSeconds,
-                            updated.isPaused
+                            taskId = updated.taskId,
+                            taskTitle = updated.taskTitle,
+                            remainingSeconds = updated.remainingSeconds,
+                            isPaused = updated.isPaused,
+                            totalSeconds = updated.totalSeconds,
+                            isBreakMode = updated.isBreakMode
                         )
                     }
                 }
@@ -4549,10 +4562,12 @@ class ThingsbookViewModel @Inject constructor(
         val next = current.copy(isPaused = !current.isPaused)
         _focusTimerState.value = next
         reminderScheduler.showOrUpdateFocusTimerNotification(
-            next.taskId,
-            next.taskTitle,
-            next.remainingSeconds,
-            next.isPaused
+            taskId = next.taskId,
+            taskTitle = next.taskTitle,
+            remainingSeconds = next.remainingSeconds,
+            isPaused = next.isPaused,
+            totalSeconds = next.totalSeconds,
+            isBreakMode = next.isBreakMode
         )
     }
 
@@ -4564,10 +4579,12 @@ class ThingsbookViewModel @Inject constructor(
         )
         _focusTimerState.value = next
         reminderScheduler.showOrUpdateFocusTimerNotification(
-            next.taskId,
-            next.taskTitle,
-            next.remainingSeconds,
-            next.isPaused
+            taskId = next.taskId,
+            taskTitle = next.taskTitle,
+            remainingSeconds = next.remainingSeconds,
+            isPaused = next.isPaused,
+            totalSeconds = next.totalSeconds,
+            isBreakMode = next.isBreakMode
         )
     }
 
@@ -5704,6 +5721,16 @@ class ThingsbookViewModel @Inject constructor(
         safeVmScope.launch {
             delay(2_200L)
             refreshGoogleTasks(silent = true)
+        }
+        safeVmScope.launch {
+            FocusNotificationActionBus.commands.collect { cmd ->
+                when (cmd) {
+                    FocusNotificationCommand.TOGGLE_PAUSE -> toggleFocusTimerPause()
+                    FocusNotificationCommand.PLUS_FIVE_MINUTES -> addFiveMinutesToFocusTimer()
+                    FocusNotificationCommand.COMPLETE_TASK -> completeFocusTimerTask()
+                    FocusNotificationCommand.STOP -> stopFocusTimer()
+                }
+            }
         }
         safeVmScope.launch {
             runCatchingCancellable {

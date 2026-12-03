@@ -27,13 +27,13 @@
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>3.8.1</string>
+    <string>3.9.0</string>
     <key>CFBundleSupportedPlatforms</key>
     <array>
         <string>MacOSX</string>
     </array>
     <key>CFBundleVersion</key>
-    <string>141</string>
+    <string>142</string>
     <key>DTPlatformName</key>
     <string>macosx</string>
     <key>DTPlatformVersion</key>
@@ -67,6 +67,10 @@
     <string>Thingsbook displays read-only events from your selected calendars in Today and Upcoming so you can plan your day calmly.</string>
     <key>NSCalendarsUsageDescription</key>
     <string>Thingsbook displays read-only events from your selected calendars in Today and Upcoming so you can plan your day calmly.</string>
+    <key>NSRemindersFullAccessUsageDescription</key>
+    <string>Thingsbook imports incomplete reminders from your chosen Apple Reminders list into your Inbox when enabled in Settings.</string>
+    <key>NSRemindersUsageDescription</key>
+    <string>Thingsbook imports incomplete reminders from your chosen Apple Reminders list into your Inbox when enabled in Settings.</string>
     <key>NSFaceIDUsageDescription</key>
     <string>Thingsbook uses Touch ID or Apple Watch authentication when Biometric App Lock is enabled in Settings.</string>
     <key>NSMicrophoneUsageDescription</key>

@@ -22,6 +22,7 @@ swift build -c release --arch arm64 --arch x86_64
 BIN_PATH="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)"
 EXECUTABLE="${BIN_PATH}/${APP_NAME}"
 WIDGET_EXECUTABLE="${BIN_PATH}/ThingsbookWidgets"
+SHARE_EXECUTABLE="${BIN_PATH}/ThingsbookShare"
 
 echo "==> [3/5] Assembling ${APP_NAME}.app Bundle..."
 rm -rf "${BUILD_ROOT}"
@@ -29,6 +30,8 @@ mkdir -p "${APP_BUNDLE}/Contents/MacOS"
 mkdir -p "${APP_BUNDLE}/Contents/Resources"
 mkdir -p "${APP_BUNDLE}/Contents/PlugIns/ThingsbookWidgets.appex/Contents/MacOS"
 mkdir -p "${APP_BUNDLE}/Contents/PlugIns/ThingsbookWidgets.appex/Contents/Resources"
+mkdir -p "${APP_BUNDLE}/Contents/PlugIns/ThingsbookShare.appex/Contents/MacOS"
+mkdir -p "${APP_BUNDLE}/Contents/PlugIns/ThingsbookShare.appex/Contents/Resources"
 mkdir -p "${MACOS_DIR}/dist"
 
 cp "${EXECUTABLE}" "${APP_BUNDLE}/Contents/MacOS/${APP_NAME}"
@@ -47,6 +50,20 @@ if [ -f "${WIDGET_EXECUTABLE}" ]; then
     cp "${MACOS_DIR}/Resources/Localization/strings.json" "${APP_BUNDLE}/Contents/PlugIns/ThingsbookWidgets.appex/Contents/Resources/strings.json"
     for lang in en de fr it es; do
         mkdir -p "${APP_BUNDLE}/Contents/PlugIns/ThingsbookWidgets.appex/Contents/Resources/${lang}.lproj"
+    done
+fi
+
+if [ -f "${SHARE_EXECUTABLE}" ]; then
+    cp "${SHARE_EXECUTABLE}" "${APP_BUNDLE}/Contents/PlugIns/ThingsbookShare.appex/Contents/MacOS/ThingsbookShare"
+    chmod +x "${APP_BUNDLE}/Contents/PlugIns/ThingsbookShare.appex/Contents/MacOS/ThingsbookShare"
+    cp "${MACOS_DIR}/Resources/ShareInfo.plist" "${APP_BUNDLE}/Contents/PlugIns/ThingsbookShare.appex/Contents/Info.plist"
+    OS_BUILD="$(sw_vers -buildVersion 2>/dev/null || echo '24A335')"
+    plutil -replace BuildMachineOSBuild -string "${OS_BUILD}" "${APP_BUNDLE}/Contents/PlugIns/ThingsbookShare.appex/Contents/Info.plist" || true
+    printf "XPC!????" > "${APP_BUNDLE}/Contents/PlugIns/ThingsbookShare.appex/Contents/PkgInfo"
+    find "${BIN_PATH}" -maxdepth 1 -name "*.bundle" -exec cp -R {} "${APP_BUNDLE}/Contents/PlugIns/ThingsbookShare.appex/Contents/Resources/" \;
+    cp "${MACOS_DIR}/Resources/Localization/strings.json" "${APP_BUNDLE}/Contents/PlugIns/ThingsbookShare.appex/Contents/Resources/strings.json"
+    for lang in en de fr it es; do
+        mkdir -p "${APP_BUNDLE}/Contents/PlugIns/ThingsbookShare.appex/Contents/Resources/${lang}.lproj"
     done
 fi
 
@@ -122,6 +139,9 @@ done
 echo "==> [4/5] Ad-hoc Code Signing ${APP_NAME}.app..."
 if [ -d "${APP_BUNDLE}/Contents/PlugIns/ThingsbookWidgets.appex" ]; then
     codesign --force --entitlements "${MACOS_DIR}/Resources/WidgetsEntitlements.plist" --sign - "${APP_BUNDLE}/Contents/PlugIns/ThingsbookWidgets.appex"
+fi
+if [ -d "${APP_BUNDLE}/Contents/PlugIns/ThingsbookShare.appex" ]; then
+    codesign --force --entitlements "${MACOS_DIR}/Resources/ShareEntitlements.plist" --sign - "${APP_BUNDLE}/Contents/PlugIns/ThingsbookShare.appex"
 fi
 codesign --force --entitlements "${MACOS_DIR}/Resources/Entitlements.plist" --sign - "${APP_BUNDLE}"
 

@@ -13,6 +13,8 @@ import com.pv.thingsbook.domain.model.computeMultiDayWorkloadForecast
 import com.pv.thingsbook.ui.components.AreaPortfolioRoadmapWorkspace
 import com.pv.thingsbook.ui.components.AreaWorkspaceSegmentedSwitcher
 import com.pv.thingsbook.ui.components.CompactMobileDragDropDock
+import com.pv.thingsbook.ui.components.FoldablePostureInfo
+import com.pv.thingsbook.ui.components.rememberFoldablePostureInfo
 import com.pv.thingsbook.ui.components.MagicPlusDropMode
 import com.pv.thingsbook.ui.components.MagicPlusPositionalDropHandler
 import com.pv.thingsbook.ui.components.ProjectBoardWorkspace
@@ -1231,7 +1233,14 @@ fun ThingsSmartViewScreen(
         val estimatedDetailPaneWidthDp = (configuration.screenWidthDp.dp - if (showSidebar) 273.dp else 0.dp)
             .coerceAtLeast(0.dp)
         val effectiveDetailPaneWidthDp = measuredDetailPaneWidthDp ?: estimatedDetailPaneWidthDp
-        val outerShowInspectorPane = effectiveDetailPaneWidthDp >= 940.dp &&
+        val foldablePosture = rememberFoldablePostureInfo()
+        val outerDualPaneSplit = FoldablePostureInfo.computeDualPaneSplit(
+            detailWidthDp = effectiveDetailPaneWidthDp.value,
+            screenWidthDp = configuration.screenWidthDp.toFloat(),
+            sidebarOffsetDp = if (showSidebar) 264f else 0f,
+            posture = foldablePosture
+        )
+        val outerShowInspectorPane = outerDualPaneSplit.canFitDualPane &&
             !isEffectiveTimelineFullScreen &&
             !isExpandedProjectWorkspace &&
             isInspectorVisible
@@ -1306,7 +1315,14 @@ fun ThingsSmartViewScreen(
                         measuredDetailPaneWidthDp = detailPaneWidth
                     }
                 }
-                val canShowInspectorToggle = detailPaneWidth >= 940.dp &&
+                val hostScreenWidthDp = LocalConfiguration.current.screenWidthDp
+                val dualPaneSplitTop = FoldablePostureInfo.computeDualPaneSplit(
+                    detailWidthDp = detailPaneWidth.value,
+                    screenWidthDp = hostScreenWidthDp.toFloat(),
+                    sidebarOffsetDp = if (showSidebar) 264f else 0f,
+                    posture = foldablePosture
+                )
+                val canShowInspectorToggle = (dualPaneSplitTop.canFitDualPane || hostScreenWidthDp >= 640) &&
                     !isEffectiveTimelineFullScreen &&
                     !isExpandedProjectWorkspace
 
@@ -1329,7 +1345,13 @@ fun ThingsSmartViewScreen(
                                     isMobileDrawerOpen = !isMobileDrawerOpen
                                 }
                             },
-                            onToggleInspector = { viewModel.toggleInspectorVisible() },
+                            onToggleInspector = {
+                                val turningOn = !isInspectorVisible
+                                viewModel.toggleInspectorVisible()
+                                if (turningOn && dualPaneSplitTop.shouldAutoCollapseSidebarOnInspectorToggle && isSidebarVisible) {
+                                    viewModel.toggleSidebarVisible()
+                                }
+                            },
                             onOpenQuickFind = { viewModel.setQuickFindOpen(!isQuickFindOpen) },
                             onOpenVoiceCapture = { viewModel.openVoiceQuickCapture() },
                             onOpenGeminiHub = { viewModel.setGeminiModalOpen(true) },
@@ -1340,7 +1362,13 @@ fun ThingsSmartViewScreen(
                     }
 
                     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                        val canFitInspector = maxWidth >= 940.dp &&
+                        val liveDualPaneSplit = FoldablePostureInfo.computeDualPaneSplit(
+                            detailWidthDp = maxWidth.value,
+                            screenWidthDp = hostScreenWidthDp.toFloat(),
+                            sidebarOffsetDp = if (showSidebar) 264f else 0f,
+                            posture = foldablePosture
+                        )
+                        val canFitInspector = liveDualPaneSplit.canFitDualPane &&
                             !isEffectiveTimelineFullScreen &&
                             !isExpandedProjectWorkspace
                         val showInspectorPane = canFitInspector && isInspectorVisible
@@ -1681,12 +1709,22 @@ fun ThingsSmartViewScreen(
                                 val tagSortMode by viewModel.tagSortMode.collectAsState()
                                 val tagUsageCounts by viewModel.tagUsageCounts.collectAsState()
                                 val magicBreakdownTaskId by viewModel.magicBreakdownTaskId.collectAsState()
-                                VerticalDivider(
-                                    color = colors.hairlineDivider,
-                                    thickness = 1.dp,
-                                    modifier = Modifier.fillMaxHeight()
-                                )
+                                if (liveDualPaneSplit.hingeGapDp > 0.dp) {
+                                    Spacer(
+                                        modifier = Modifier
+                                            .width(liveDualPaneSplit.hingeGapDp)
+                                            .fillMaxHeight()
+                                            .background(colors.sidebarBackground.copy(alpha = 0.35f))
+                                    )
+                                } else {
+                                    VerticalDivider(
+                                        color = colors.hairlineDivider,
+                                        thickness = 1.dp,
+                                        modifier = Modifier.fillMaxHeight()
+                                    )
+                                }
                                 WorkspaceInspectorPanel(
+                                    panelWidthDp = liveDualPaneSplit.inspectorWidthDp,
                                     selectedTask = selectedInspectorTask,
                                     primaryTasks = allVisibleViewTasks,
                                     todayTasks = todayTasks,
@@ -1944,6 +1982,7 @@ fun ThingsSmartViewScreen(
                 areasCount = areas.size,
                 projectDragController = projectDragController,
                 showInspectorPane = outerShowInspectorPane,
+                inspectorReservedEndDp = outerDualPaneSplit.inspectorWidthDp + outerDualPaneSplit.hingeGapDp + 1.dp,
                 extraBottomClearance = activeSelectionBarClearanceDp,
                 onDragStateChanged = { state -> magicDragState = state },
                 onRequestCreateProject = { areaId ->
@@ -2400,6 +2439,7 @@ private fun MagicPlusOverlaySection(
     areasCount: Int,
     projectDragController: ProjectDragDropController,
     showInspectorPane: Boolean = false,
+    inspectorReservedEndDp: Dp = 353.dp,
     extraBottomClearance: Dp = 0.dp,
     onDragStateChanged: (MagicPlusDragState) -> Unit,
     onRequestCreateProject: (String?) -> Unit
@@ -2492,7 +2532,7 @@ private fun MagicPlusOverlaySection(
                 .align(Alignment.BottomEnd)
                 .navigationBarsPadding()
                 .padding(
-                    end = if (showInspectorPane) 24.dp + 353.dp else 24.dp,
+                    end = if (showInspectorPane) 24.dp + inspectorReservedEndDp else 24.dp,
                     bottom = 24.dp + extraBottomClearance
                 ),
             positionalDropHandler = positionalHandler

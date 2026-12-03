@@ -109,6 +109,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pv.thingsbook.R
@@ -260,13 +261,14 @@ fun WorkspaceInspectorPanel(
     onShowMessage: ((String) -> Unit)? = null,
     onNavigateToProject: ((String) -> Unit)? = null,
     onNavigateToArea: ((String) -> Unit)? = null,
+    panelWidthDp: Dp = WORKSPACE_INSPECTOR_PANEL_WIDTH_DP.dp,
     modifier: Modifier = Modifier
 ) {
     val colors = ThingsTheme.colors
 
     Column(
         modifier = modifier
-            .width(WORKSPACE_INSPECTOR_PANEL_WIDTH_DP.dp)
+            .width(panelWidthDp)
             .fillMaxHeight()
             .background(colors.sidebarBackground.copy(alpha = 0.55f))
             // Consume stray clicks inside the Inspector surface so background canvas click doesn't deselect

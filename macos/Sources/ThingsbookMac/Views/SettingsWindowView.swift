@@ -845,6 +845,8 @@ public struct SettingsWindowView: View {
 
                 // Google Tasks Inbox Capture Bridge Card
                 googleTasksSettingsCard
+
+                appleRemindersSettingsCard
             }
             .padding(6)
         }
@@ -1017,6 +1019,167 @@ public struct SettingsWindowView: View {
         .thingsCardSurface(cornerRadius: 11)
         .onAppear {
             store.refreshGoogleTasks(silent: true)
+        }
+    }
+
+    private var appleRemindersSettingsCard: some View {
+        let cfg = store.appleRemindersConfig
+        return VStack(alignment: .leading, spacing: 11) {
+            HStack(spacing: 10) {
+                Image(systemName: "list.bullet.circle.fill")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(cfg.isEnabled ? ThingsMacPalette.logbookGreen : ThingsMacPalette.anytimeTeal)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 8) {
+                        Text(store.tr("v39_reminders_title"))
+                            .font(.system(size: 14, weight: .semibold))
+
+                        Text(store.tr(cfg.isEnabled ? "v39_reminders_status_active" : "v39_reminders_status_inactive"))
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(cfg.isEnabled ? ThingsMacPalette.logbookGreen : .secondary)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(
+                                Capsule().fill(
+                                    (cfg.isEnabled ? ThingsMacPalette.logbookGreen : Color.secondary)
+                                        .opacity(0.12)
+                                )
+                            )
+                    }
+                    Text(store.tr("v39_reminders_desc"))
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                }
+
+                Spacer()
+
+                if cfg.isEnabled {
+                    Button {
+                        store.refreshAppleReminders(silent: false)
+                    } label: {
+                        if store.isAppleRemindersLoading {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Image(systemName: "arrow.clockwise")
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .thingsTooltip(store.tr("v39_reminders_refresh_btn"))
+
+                    Button(role: .destructive) {
+                        store.disconnectAppleReminders()
+                    } label: {
+                        Text(store.tr("v39_reminders_disable_btn"))
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                } else {
+                    Button {
+                        store.connectAppleReminders()
+                    } label: {
+                        HStack(spacing: 6) {
+                            if store.isAppleRemindersLoading {
+                                ProgressView().controlSize(.small)
+                            } else {
+                                Image(systemName: "checklist.checked")
+                            }
+                            Text(store.tr("v39_reminders_enable_btn"))
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                    .disabled(store.isAppleRemindersLoading)
+                }
+            }
+
+            if cfg.isEnabled {
+                Divider()
+
+                HStack(spacing: 10) {
+                    Text(store.tr("v38_gtasks_list_label"))
+                        .font(.system(size: 12, weight: .medium))
+                    Spacer()
+                    Picker("", selection: Binding(
+                        get: { cfg.selectedListId },
+                        set: { nextId in
+                            let matchedTitle = store.appleReminderLists.first(where: { $0.id == nextId })?.title ?? ""
+                            store.updateAppleRemindersSettings(selectedListId: nextId, selectedListTitle: matchedTitle)
+                        }
+                    )) {
+                        Text(store.tr("v39_reminders_default_list")).tag("@default")
+                        ForEach(store.appleReminderLists) { list in
+                            Text(list.title).tag(list.id)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(maxWidth: 240)
+                }
+
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(store.tr("v38_gtasks_auto_import_label"))
+                            .font(.system(size: 12, weight: .medium))
+                        Text(store.tr("v38_gtasks_auto_import_desc"))
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Toggle("", isOn: Binding(
+                        get: { cfg.autoImportToInbox },
+                        set: { enabled in
+                            store.updateAppleRemindersSettings(autoImportToInbox: enabled)
+                        }
+                    ))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                }
+
+                HStack(spacing: 10) {
+                    Text(store.tr("v39_reminders_after_import_label"))
+                        .font(.system(size: 12, weight: .medium))
+                    Spacer()
+                    Picker("", selection: Binding(
+                        get: { cfg.postImportAction },
+                        set: { nextAction in
+                            store.updateAppleRemindersSettings(postImportAction: nextAction)
+                        }
+                    )) {
+                        Text(store.tr("v38_gtasks_after_complete")).tag(GoogleTasksPostImportAction.complete)
+                        Text(store.tr("v39_reminders_after_delete")).tag(GoogleTasksPostImportAction.delete)
+                        Text(store.tr("v38_gtasks_after_keep")).tag(GoogleTasksPostImportAction.keepOpen)
+                    }
+                    .labelsHidden()
+                    .frame(maxWidth: 240)
+                }
+
+                if !store.appleReminderCandidates.isEmpty {
+                    HStack {
+                        Text(store.trf("v39_reminders_inbox_banner_title", store.appleReminderCandidates.count))
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(ThingsMacPalette.anytimeTeal)
+                        Spacer()
+                        Button(store.tr("v38_gtasks_import_all_btn")) {
+                            store.importAllAppleReminders(silent: false)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(ThingsMacPalette.anytimeTeal)
+                        .controlSize(.small)
+                    }
+                }
+            }
+
+            if let err = store.appleRemindersError, !err.isEmpty {
+                Text(err)
+                    .font(.system(size: 11))
+                    .foregroundStyle(ThingsMacPalette.deadlineCrimson)
+            }
+        }
+        .padding(14)
+        .thingsCardSurface(cornerRadius: 11)
+        .onAppear {
+            store.refreshAppleReminders(silent: true)
         }
     }
 

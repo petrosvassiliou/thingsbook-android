@@ -292,7 +292,10 @@ public struct AttachmentsStripView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
+        let imageAttachments = attachments.filter(\.isImage)
+        let documentAttachments = attachments.filter { !$0.isImage }
+
+        VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Image(systemName: "paperclip")
                     .font(.system(size: 11, weight: .semibold))
@@ -300,6 +303,12 @@ public struct AttachmentsStripView: View {
                 Text("\(store.tr("attachments_section_title")) (\(attachments.count))")
                     .font(.system(size: 11.5, weight: .bold))
                     .foregroundStyle(.secondary)
+                if !attachments.isEmpty {
+                    Text("· \(store.tr("v39_quicklook_space_hint"))")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                }
                 Spacer()
                 Button(action: onAddClicked) {
                     HStack(spacing: 3) {
@@ -316,15 +325,116 @@ public struct AttachmentsStripView: View {
                 .thingsTooltip(store.tr("action_attach_file"))
             }
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 9) {
-                    ForEach(attachments) { att in
-                        AttachmentChipCard(store: store, attachment: att, siblingAttachments: attachments)
+            if !imageAttachments.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        ForEach(imageAttachments) { imgAtt in
+                            InlineImagePreviewCard(
+                                store: store,
+                                attachment: imgAtt,
+                                siblingAttachments: attachments
+                            )
+                        }
                     }
+                    .padding(.vertical, 2)
                 }
-                .padding(.vertical, 2)
+            }
+
+            if !documentAttachments.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 9) {
+                        ForEach(documentAttachments) { att in
+                            AttachmentChipCard(store: store, attachment: att, siblingAttachments: attachments)
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
             }
         }
+    }
+}
+
+private struct InlineImagePreviewCard: View {
+    @ObservedObject var store: ThingsbookStore
+    let attachment: TaskAttachment
+    var siblingAttachments: [TaskAttachment] = []
+    @State private var isHovering = false
+
+    var body: some View {
+        let resolvedURL = store.database.resolveAttachmentURL(attachment)
+        ZStack(alignment: .topTrailing) {
+            ZStack(alignment: .bottomLeading) {
+                if let url = resolvedURL, let img = NSImage(contentsOf: url) {
+                    Image(nsImage: img)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 148, height: 96)
+                        .clipped()
+                } else {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(ThingsMacPalette.subtleContainer)
+                        .frame(width: 148, height: 96)
+                        .overlay(
+                            Image(systemName: "photo")
+                                .font(.system(size: 22))
+                                .foregroundStyle(.secondary)
+                        )
+                }
+
+                HStack(spacing: 5) {
+                    Image(systemName: "eye.fill")
+                        .font(.system(size: 9.5, weight: .bold))
+                        .foregroundStyle(.white)
+                    Text(attachment.fileName)
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 7)
+                .padding(.vertical, 4)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    LinearGradient(
+                        colors: [.clear, .black.opacity(0.68)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+            }
+            .frame(width: 148, height: 96)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(
+                        isHovering ? ThingsMacPalette.accentBlue.opacity(0.65) : Color.primary.opacity(0.10),
+                        lineWidth: 1
+                    )
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .onTapGesture {
+                store.presentAttachmentPreview(attachment, in: siblingAttachments)
+            }
+
+            if isHovering {
+                Button {
+                    store.removeAttachment(attachment)
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 15))
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(.white, .black.opacity(0.6))
+                }
+                .buttonStyle(.plain)
+                .padding(5)
+                .thingsTooltip(store.tr("attachment_remove"))
+            }
+        }
+        .onHover { hovering in
+            withAnimation(.easeOut(duration: 0.12)) {
+                isHovering = hovering
+            }
+        }
+        .thingsTooltip(store.tr("v39_quicklook_space_hint"))
     }
 }
 

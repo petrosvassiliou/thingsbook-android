@@ -20,7 +20,9 @@ public struct QuickEntrySheetView: View {
     @State private var hasDeadline: Bool = false
     @State private var deadlineDate: Date = Date()
     @State private var isSmartParsing: Bool = false
+    @State private var menuBarMode: String = "today"
     @State private var menuBarTab: String = "today"
+    @State private var miniTodayQuickTitle: String = ""
     @FocusState private var titleFocused: Bool
 
     public init(
@@ -115,131 +117,123 @@ public struct QuickEntrySheetView: View {
                 menuBarActiveFocusCard(focus)
             }
 
-            // Title input + 1-Tap Voice Dictation Button
-            HStack(spacing: 8) {
-                TextField(store.tr("placeholder_todo_title"), text: $title)
-                    .textFieldStyle(.roundedBorder)
-                    .font(.system(size: 13.5, weight: .medium))
-                    .focused($titleFocused)
-                    .onSubmit(saveQuickTask)
-
-                Button {
-                    toggleDictation()
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: voiceController.isRecording ? "waveform.circle.fill" : "mic.fill")
-                            .font(.system(size: 13, weight: .semibold))
-                        if !isMenuBarPopover {
-                            Text(voiceController.isRecording ? store.tr("macos_voice_stop") : store.tr("voice_capture_btn"))
-                                .font(.system(size: 11.5, weight: .semibold))
-                        }
-                    }
-                    .foregroundStyle(voiceController.isRecording ? .white : ThingsMacPalette.accentBlue)
-                    .padding(.horizontal, isMenuBarPopover ? 8 : 10)
-                    .padding(.vertical, 5)
-                    .background(
-                        Capsule(style: .continuous)
-                            .fill(voiceController.isRecording ? ThingsMacPalette.deadlineCrimson : ThingsMacPalette.accentBlue.opacity(0.12))
-                    )
+            if isMenuBarPopover {
+                Picker("", selection: $menuBarMode) {
+                    Text(store.tr("v39_menubar_tab_today")).tag("today")
+                    Text(store.tr("v39_menubar_tab_capture")).tag("capture")
                 }
-                .buttonStyle(.plain)
-                .thingsTooltip(voiceController.isRecording ? store.tr("macos_voice_stop") : store.tr("voice_capture_prompt"))
+                .pickerStyle(.segmented)
+                .labelsHidden()
             }
 
-            if parsedSmartSyntax.hasAnyMatch {
-                SmartSyntaxPreviewPillsView(
-                    store: store,
-                    parsed: parsedSmartSyntax,
-                    showDetectedLabel: !isMenuBarPopover
-                )
-            }
+            if isMenuBarPopover && menuBarMode == "today" {
+                menuBarMiniTodayCompanionBody
+            } else {
+                // Title input + 1-Tap Voice Dictation Button
+                HStack(spacing: 8) {
+                    TextField(store.tr("placeholder_todo_title"), text: $title)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.system(size: 13.5, weight: .medium))
+                        .focused($titleFocused)
+                        .onSubmit(saveQuickTask)
 
-            if voiceController.isRecording {
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(ThingsMacPalette.deadlineCrimson)
-                        .frame(width: 7, height: 7)
-                    Text(store.tr("macos_voice_listening"))
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(ThingsMacPalette.deadlineCrimson)
-                    Spacer()
-                }
-            }
-
-            ZStack(alignment: .topLeading) {
-                if notes.isEmpty {
-                    Text(store.tr("placeholder_notes"))
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(.tertiary)
-                        .padding(.top, 6)
-                        .padding(.leading, 6)
-                        .allowsHitTesting(false)
-                }
-                TextEditor(text: $notes)
-                    .font(.system(size: 12.5))
-                    .frame(height: 68)
-                    .padding(3)
-                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.primary.opacity(0.12)))
-            }
-
-            // 1-Tap Gemini Smart Parse Pill when spoken/typed brain dump is present
-            if !combinedCaptureText.isEmpty {
-                HStack {
                     Button {
-                        runSmartParse()
+                        toggleDictation()
                     } label: {
-                        HStack(spacing: 5) {
-                            if isSmartParsing {
-                                ProgressView().controlSize(.mini)
-                            } else {
-                                Image(systemName: "sparkles")
-                                    .font(.system(size: 11, weight: .semibold))
+                        HStack(spacing: 4) {
+                            Image(systemName: voiceController.isRecording ? "waveform.circle.fill" : "mic.fill")
+                                .font(.system(size: 13, weight: .semibold))
+                            if !isMenuBarPopover {
+                                Text(voiceController.isRecording ? store.tr("macos_voice_stop") : store.tr("voice_capture_btn"))
+                                    .font(.system(size: 11.5, weight: .semibold))
                             }
-                            Text(store.tr("voice_smart_parse_gemini"))
-                                .font(.system(size: 11.5, weight: .semibold))
                         }
-                        .foregroundStyle(ThingsMacPalette.geminiPurple)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4.5)
+                        .foregroundStyle(voiceController.isRecording ? .white : ThingsMacPalette.accentBlue)
+                        .padding(.horizontal, isMenuBarPopover ? 8 : 10)
+                        .padding(.vertical, 5)
                         .background(
                             Capsule(style: .continuous)
-                                .fill(ThingsMacPalette.geminiPurple.opacity(0.13))
+                                .fill(voiceController.isRecording ? ThingsMacPalette.deadlineCrimson : ThingsMacPalette.accentBlue.opacity(0.12))
                         )
                     }
                     .buttonStyle(.plain)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .disabled(isSmartParsing)
-                    .thingsTooltip(store.tr("gemini_brain_dump_action"))
-
-                    Spacer()
+                    .thingsTooltip(voiceController.isRecording ? store.tr("macos_voice_stop") : store.tr("voice_capture_prompt"))
                 }
-            }
 
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) {
-                    destinationPicker
-                        .frame(maxWidth: hasDeadline ? 196 : 240)
+                if parsedSmartSyntax.hasAnyMatch {
+                    SmartSyntaxPreviewPillsView(
+                        store: store,
+                        parsed: parsedSmartSyntax,
+                        showDetectedLabel: !isMenuBarPopover
+                    )
+                }
 
-                    Toggle(store.tr("action_deadline"), isOn: $hasDeadline)
-                        .toggleStyle(.checkbox)
-                        .font(.system(size: 12))
-                        .fixedSize(horizontal: true, vertical: false)
-
-                    if hasDeadline {
-                        DatePicker("", selection: $deadlineDate, displayedComponents: [.date])
-                            .environment(\.locale, store.preferences.language.locale)
-                            .labelsHidden()
-                            .fixedSize(horizontal: true, vertical: false)
+                if voiceController.isRecording {
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(ThingsMacPalette.deadlineCrimson)
+                            .frame(width: 7, height: 7)
+                        Text(store.tr("macos_voice_listening"))
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(ThingsMacPalette.deadlineCrimson)
+                        Spacer()
                     }
-
-                    Spacer(minLength: 0)
                 }
 
-                VStack(alignment: .leading, spacing: 8) {
-                    destinationPicker
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                ZStack(alignment: .topLeading) {
+                    if notes.isEmpty {
+                        Text(store.tr("placeholder_notes"))
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(.tertiary)
+                            .padding(.top, 6)
+                            .padding(.leading, 6)
+                            .allowsHitTesting(false)
+                    }
+                    TextEditor(text: $notes)
+                        .font(.system(size: 12.5))
+                        .frame(height: 68)
+                        .padding(3)
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.primary.opacity(0.12)))
+                }
 
+                // 1-Tap Gemini Smart Parse Pill when spoken/typed brain dump is present
+                if !combinedCaptureText.isEmpty {
+                    HStack {
+                        Button {
+                            runSmartParse()
+                        } label: {
+                            HStack(spacing: 5) {
+                                if isSmartParsing {
+                                    ProgressView().controlSize(.mini)
+                                } else {
+                                    Image(systemName: "sparkles")
+                                        .font(.system(size: 11, weight: .semibold))
+                                }
+                                Text(store.tr("voice_smart_parse_gemini"))
+                                    .font(.system(size: 11.5, weight: .semibold))
+                            }
+                            .foregroundStyle(ThingsMacPalette.geminiPurple)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4.5)
+                            .background(
+                                Capsule(style: .continuous)
+                                    .fill(ThingsMacPalette.geminiPurple.opacity(0.13))
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .disabled(isSmartParsing)
+                        .thingsTooltip(store.tr("gemini_brain_dump_action"))
+
+                        Spacer()
+                    }
+                }
+
+                ViewThatFits(in: .horizontal) {
                     HStack(spacing: 10) {
+                        destinationPicker
+                            .frame(maxWidth: hasDeadline ? 196 : 240)
+
                         Toggle(store.tr("action_deadline"), isOn: $hasDeadline)
                             .toggleStyle(.checkbox)
                             .font(.system(size: 12))
@@ -254,21 +248,40 @@ public struct QuickEntrySheetView: View {
 
                         Spacer(minLength: 0)
                     }
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        destinationPicker
+                            .frame(maxWidth: .infinity, alignment: .leading)
+
+                        HStack(spacing: 10) {
+                            Toggle(store.tr("action_deadline"), isOn: $hasDeadline)
+                                .toggleStyle(.checkbox)
+                                .font(.system(size: 12))
+                                .fixedSize(horizontal: true, vertical: false)
+
+                            if hasDeadline {
+                                DatePicker("", selection: $deadlineDate, displayedComponents: [.date])
+                                    .environment(\.locale, store.preferences.language.locale)
+                                    .labelsHidden()
+                                    .fixedSize(horizontal: true, vertical: false)
+                            }
+
+                            Spacer(minLength: 0)
+                        }
+                    }
                 }
+
+                if !isMenuBarPopover {
+                    Text(store.tr("macos_quick_entry_shortcut_hint"))
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Divider()
+
+                footerActionRow
             }
-
-            if isMenuBarPopover {
-                menuBarQuickListSection
-            } else {
-                Text(store.tr("macos_quick_entry_shortcut_hint"))
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            Divider()
-
-            footerActionRow
         }
         .padding(16)
         .frame(width: isMenuBarPopover ? 452 : 472)
@@ -544,6 +557,108 @@ public struct QuickEntrySheetView: View {
     }
 
     @ViewBuilder
+    private var menuBarMiniTodayCompanionBody: some View {
+        if let nextEvent = nextUpcomingTodayEvent() {
+            let tf: DateFormatter = {
+                let f = DateFormatter()
+                f.locale = store.preferences.language.locale
+                f.dateFormat = "HH:mm"
+                return f
+            }()
+            let timeStr = nextEvent.isAllDay
+                ? store.tr("calendar_all_day")
+                : tf.string(from: Date(timeIntervalSince1970: Double(nextEvent.startMillis) / 1000.0))
+
+            HStack(spacing: 7) {
+                Image(systemName: "calendar")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(ThingsMacPalette.accentBlue)
+                Text("\(store.tr("v39_menubar_next_event")): \(timeStr)")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(ThingsMacPalette.accentBlue)
+                Text(nextEvent.title)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(ThingsMacPalette.accentBlue.opacity(0.08))
+            )
+        }
+
+        menuBarQuickListSection
+
+        HStack(spacing: 7) {
+            TextField(store.tr("v39_menubar_quick_add_placeholder"), text: $miniTodayQuickTitle)
+                .textFieldStyle(.roundedBorder)
+                .font(.system(size: 12.5))
+                .onSubmit {
+                    submitMiniTodayQuickAdd()
+                }
+
+            Button {
+                submitMiniTodayQuickAdd()
+            } label: {
+                Image(systemName: "plus.circle.fill")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(
+                        miniTodayQuickTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            ? Color.secondary.opacity(0.45)
+                            : ThingsMacPalette.accentBlue
+                    )
+            }
+            .buttonStyle(.plain)
+            .disabled(miniTodayQuickTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+
+        Divider()
+
+        HStack(spacing: 8) {
+            menuBarOpenAppButton
+            Spacer(minLength: 8)
+            menuBarQuitButton
+        }
+    }
+
+    private func nextUpcomingTodayEvent() -> CalendarEventItem? {
+        guard store.preferences.calendarEventsEnabled else { return nil }
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
+        let todayStart = DateEpochConverter.startOfDayMillis(for: Date())
+        let tomorrowStart = todayStart + 86_400_000
+        return store.calendarEvents
+            .filter { $0.endMillis > nowMs && $0.startMillis < tomorrowStart }
+            .sorted { $0.startMillis < $1.startMillis }
+            .first
+    }
+
+    private func submitMiniTodayQuickAdd() {
+        let trimmed = miniTodayQuickTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        if menuBarTab == "project",
+           let projId = store.preferences.menuBarSelectedProjectId,
+           activeProjects.contains(where: { $0.id == projId }) {
+            _ = try? store.database.createTask(
+                title: trimmed,
+                scheduleState: .anytime,
+                projectId: projId
+            )
+        } else {
+            _ = try? store.database.createTask(
+                title: trimmed,
+                scheduleState: .today,
+                whenDate: DateEpochConverter.startOfDayMillis(for: Date())
+            )
+        }
+        miniTodayQuickTitle = ""
+        store.reloadSnapshot()
+        store.scheduleCloudSyncDebounced()
+    }
+
+    @ViewBuilder
     private var menuBarQuickListSection: some View {
         Divider()
         HStack(spacing: 6) {
@@ -607,25 +722,32 @@ public struct QuickEntrySheetView: View {
                         .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
                 } else {
-                    VStack(spacing: 4) {
-                        ForEach(projTasks.prefix(5)) { task in
-                            menuBarTaskRow(task)
+                    ScrollView {
+                        VStack(spacing: 4) {
+                            ForEach(projTasks.prefix(10)) { task in
+                                menuBarTaskRow(task)
+                            }
                         }
                     }
+                    .frame(maxHeight: 230)
                 }
             }
         } else {
             let todayCombined = store.todayDaytimeTasks + store.thisEveningTasks
             if todayCombined.isEmpty {
-                Text(store.tr("empty_today"))
+                Text(store.tr("v39_menubar_all_clear"))
                     .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
+                    .padding(.vertical, 6)
             } else {
-                VStack(spacing: 4) {
-                    ForEach(todayCombined.prefix(5)) { task in
-                        menuBarTaskRow(task)
+                ScrollView {
+                    VStack(spacing: 4) {
+                        ForEach(todayCombined.prefix(10)) { task in
+                            menuBarTaskRow(task)
+                        }
                     }
                 }
+                .frame(maxHeight: 230)
             }
         }
     }
@@ -699,6 +821,18 @@ public struct QuickEntrySheetView: View {
                     Image(systemName: "paperclip")
                         .font(.system(size: 10))
                         .foregroundStyle(.secondary)
+                }
+                if task.status == .open && store.focusTimer?.taskId != task.id {
+                    Button {
+                        store.startFocusTimer(for: task)
+                    } label: {
+                        Image(systemName: "timer")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(ThingsMacPalette.accentBlue.opacity(0.85))
+                            .frame(width: 20, height: 20)
+                    }
+                    .buttonStyle(.plain)
+                    .thingsTooltip(store.tr("focus_timer_active_label"))
                 }
             }
             .fixedSize(horizontal: true, vertical: false)

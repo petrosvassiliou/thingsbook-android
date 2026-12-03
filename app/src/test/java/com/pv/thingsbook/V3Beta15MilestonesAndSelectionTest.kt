@@ -228,11 +228,11 @@ class V3Beta15MilestonesAndSelectionTest {
         assertTrue(inspectorKt.contains("R.string.v30_inspector_upcoming_deadlines"))
 
         val smartViewKt = File(appSrcMain, "java/com/pv/thingsbook/ui/screens/ThingsSmartViewScreen.kt").readText()
-        assertTrue(smartViewKt.contains("maxWidth >= 940.dp &&"))
+        assertTrue(smartViewKt.contains("liveDualPaneSplit.canFitDualPane &&"))
         assertTrue(smartViewKt.contains("val showInspectorPane = canFitInspector && isInspectorVisible"))
         assertTrue(smartViewKt.contains("WorkspaceInspectorPanel("))
         assertTrue(smartViewKt.contains("isWideScreen -> 1440.dp"))
-        assertTrue(smartViewKt.contains("end = if (showInspectorPane) 24.dp + 353.dp else 24.dp"))
+        assertTrue(smartViewKt.contains("end = if (showInspectorPane) 24.dp + inspectorReservedEndDp else 24.dp"))
         assertTrue(smartViewKt.contains("R.string.v30_inspector_toggle_tooltip"))
     }
 

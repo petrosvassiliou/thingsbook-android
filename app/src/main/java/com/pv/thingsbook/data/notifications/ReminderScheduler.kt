@@ -26,12 +26,29 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
 import javax.inject.Inject
 import javax.inject.Singleton
+
+enum class FocusNotificationCommand {
+    TOGGLE_PAUSE,
+    PLUS_FIVE_MINUTES,
+    COMPLETE_TASK,
+    STOP
+}
+
+object FocusNotificationActionBus {
+    private val _commands = MutableSharedFlow<FocusNotificationCommand>(extraBufferCapacity = 8)
+    val commands: SharedFlow<FocusNotificationCommand> = _commands.asSharedFlow()
+
+    fun tryEmit(command: FocusNotificationCommand): Boolean = _commands.tryEmit(command)
+}
 
 data class DailyDigestConfig(
     val enabled: Boolean,
@@ -201,7 +218,9 @@ class ReminderScheduler @Inject constructor(
         taskId: String,
         taskTitle: String,
         remainingSeconds: Int,
-        isPaused: Boolean
+        isPaused: Boolean,
+        totalSeconds: Int = remainingSeconds,
+        isBreakMode: Boolean = false
     ) = runCatching {
         if (!canPostNotifications()) return@runCatching
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return@runCatching
@@ -215,13 +234,18 @@ class ReminderScheduler @Inject constructor(
         }
         nm.createNotificationChannel(channel)
 
-        val mins = (remainingSeconds.coerceAtLeast(0)) / 60
-        val secs = (remainingSeconds.coerceAtLeast(0)) % 60
+        val safeRem = remainingSeconds.coerceAtLeast(0)
+        val safeTotal = maxOf(1, totalSeconds, safeRem)
+        val mins = safeRem / 60
+        val secs = safeRem % 60
         val formattedTime = String.format(java.util.Locale.US, "%02d:%02d", mins, secs)
+        val activeLabel = context.getString(
+            if (isBreakMode) R.string.v32_zen_break_active else R.string.focus_timer_active_label
+        )
         val statusText = if (isPaused) {
             "$formattedTime • ${context.getString(R.string.focus_timer_pause)}"
         } else {
-            "$formattedTime • ${context.getString(R.string.focus_timer_active_label)}"
+            "$formattedTime • $activeLabel"
         }
 
         val openAppIntent = PendingIntent.getActivity(
@@ -235,18 +259,84 @@ class ReminderScheduler @Inject constructor(
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val notification = NotificationCompat.Builder(context, FOCUS_CHANNEL_ID)
+        val togglePauseIntent = PendingIntent.getBroadcast(
+            context,
+            FOCUS_NOTIFICATION_ID + 10,
+            Intent(context, ReminderReceiver::class.java).apply {
+                action = ReminderReceiver.ACTION_FOCUS_TOGGLE_PAUSE
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val plusFiveIntent = PendingIntent.getBroadcast(
+            context,
+            FOCUS_NOTIFICATION_ID + 11,
+            Intent(context, ReminderReceiver::class.java).apply {
+                action = ReminderReceiver.ACTION_FOCUS_PLUS_5M
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val thirdIntent = PendingIntent.getBroadcast(
+            context,
+            FOCUS_NOTIFICATION_ID + 12,
+            Intent(context, ReminderReceiver::class.java).apply {
+                action = if (isBreakMode || taskId.isBlank()) {
+                    ReminderReceiver.ACTION_FOCUS_STOP
+                } else {
+                    ReminderReceiver.ACTION_FOCUS_COMPLETE
+                }
+                putExtra(ReminderReceiver.EXTRA_TASK_ID, taskId)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val pauseBtnTitle = context.getString(
+            if (isPaused) R.string.v39_focus_action_resume else R.string.focus_timer_pause
+        )
+        val thirdBtnTitle = context.getString(
+            if (isBreakMode || taskId.isBlank()) R.string.v39_focus_action_stop else R.string.action_complete
+        )
+
+        val builder = NotificationCompat.Builder(context, FOCUS_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification_thingsbook)
             .setContentTitle(taskTitle.ifBlank { context.getString(R.string.entity_todo) })
             .setContentText(statusText)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setProgress(safeTotal, (safeTotal - safeRem).coerceAtLeast(0), false)
             .setContentIntent(openAppIntent)
-            .build()
+            .addAction(
+                if (isPaused) android.R.drawable.ic_media_play else android.R.drawable.ic_media_pause,
+                pauseBtnTitle,
+                togglePauseIntent
+            )
+            .addAction(
+                android.R.drawable.ic_input_add,
+                context.getString(R.string.v39_focus_action_plus_5m),
+                plusFiveIntent
+            )
+            .addAction(
+                android.R.drawable.checkbox_on_background,
+                thirdBtnTitle,
+                thirdIntent
+            )
 
-        nm.notify(FOCUS_NOTIFICATION_ID, notification)
+        if (!isPaused) {
+            builder
+                .setWhen(System.currentTimeMillis() + safeRem * 1_000L)
+                .setShowWhen(true)
+                .setUsesChronometer(true)
+                .setChronometerCountDown(true)
+        } else {
+            builder.setShowWhen(false)
+        }
+
+        nm.notify(FOCUS_NOTIFICATION_ID, builder.build())
     }
 
     fun showFocusTimerFinishedNotification(taskId: String, taskTitle: String) = runCatching {
@@ -592,6 +682,24 @@ class ReminderReceiver : BroadcastReceiver() {
                     }
                 }
             }
+
+            ACTION_FOCUS_TOGGLE_PAUSE -> {
+                FocusNotificationActionBus.tryEmit(FocusNotificationCommand.TOGGLE_PAUSE)
+            }
+
+            ACTION_FOCUS_PLUS_5M -> {
+                FocusNotificationActionBus.tryEmit(FocusNotificationCommand.PLUS_FIVE_MINUTES)
+            }
+
+            ACTION_FOCUS_STOP -> {
+                reminderScheduler.cancelFocusTimerNotification()
+                FocusNotificationActionBus.tryEmit(FocusNotificationCommand.STOP)
+            }
+
+            ACTION_FOCUS_COMPLETE -> {
+                reminderScheduler.cancelFocusTimerNotification()
+                FocusNotificationActionBus.tryEmit(FocusNotificationCommand.COMPLETE_TASK)
+            }
         }
     }
 
@@ -620,6 +728,10 @@ class ReminderReceiver : BroadcastReceiver() {
         const val ACTION_SNOOZE_1H = "com.pv.thingsbook.ACTION_SNOOZE_1H"
         const val ACTION_DEFER_TOMORROW = "com.pv.thingsbook.ACTION_DEFER_TOMORROW"
         const val ACTION_DEFER_THIS_EVENING = "com.pv.thingsbook.ACTION_DEFER_THIS_EVENING"
+        const val ACTION_FOCUS_TOGGLE_PAUSE = "com.pv.thingsbook.ACTION_FOCUS_TOGGLE_PAUSE"
+        const val ACTION_FOCUS_PLUS_5M = "com.pv.thingsbook.ACTION_FOCUS_PLUS_5M"
+        const val ACTION_FOCUS_COMPLETE = "com.pv.thingsbook.ACTION_FOCUS_COMPLETE"
+        const val ACTION_FOCUS_STOP = "com.pv.thingsbook.ACTION_FOCUS_STOP"
         const val EXTRA_TASK_ID = "extra_task_id"
         const val EXTRA_TASK_TITLE = "extra_task_title"
         const val EXTRA_IS_MANUAL_TEST = "extra_is_manual_test"

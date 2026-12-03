@@ -25,6 +25,9 @@ public final class ThingsbookAppDelegate: NSObject, NSApplicationDelegate {
         let widgetAppexPath = bundleURL
             .appendingPathComponent("Contents/PlugIns/ThingsbookWidgets.appex")
             .path
+        let shareAppexPath = bundleURL
+            .appendingPathComponent("Contents/PlugIns/ThingsbookShare.appex")
+            .path
 
         let buildKey = "thingsbook.iconRegisteredBuild"
         let currentBuild = String(AppUpdateService.currentBuildNumber)
@@ -51,11 +54,19 @@ public final class ThingsbookAppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
 
-            // Ensure native macOS WidgetKit extension is registered & enabled with PlugInKit
+            // Ensure native macOS WidgetKit & Share extensions are registered & enabled with PlugInKit
             let pluginkit = "/usr/bin/pluginkit"
-            if FileManager.default.isExecutableFile(atPath: pluginkit),
-               FileManager.default.fileExists(atPath: widgetAppexPath) {
-                for args in [["-a", widgetAppexPath], ["-e", "use", "-i", "com.thingsbook.macos.widgets"]] {
+            if FileManager.default.isExecutableFile(atPath: pluginkit) {
+                var pluginCommands: [[String]] = []
+                if FileManager.default.fileExists(atPath: widgetAppexPath) {
+                    pluginCommands.append(["-a", widgetAppexPath])
+                    pluginCommands.append(["-e", "use", "-i", "com.thingsbook.macos.widgets"])
+                }
+                if FileManager.default.fileExists(atPath: shareAppexPath) {
+                    pluginCommands.append(["-a", shareAppexPath])
+                    pluginCommands.append(["-e", "use", "-i", "com.thingsbook.macos.share"])
+                }
+                for args in pluginCommands {
                     let pk = Process()
                     pk.executableURL = URL(fileURLWithPath: pluginkit)
                     pk.arguments = args

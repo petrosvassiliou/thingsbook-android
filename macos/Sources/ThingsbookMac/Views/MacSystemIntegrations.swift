@@ -16,6 +16,19 @@ public final class MacQuickLookCoordinator: NSObject, QLPreviewPanelDataSource, 
     }
 
     @discardableResult
+    public func toggleQuickLook(
+        attachments: [TaskAttachment],
+        database: ThingsSQLiteDatabase
+    ) -> Bool {
+        if QLPreviewPanel.sharedPreviewPanelExists(), let panel = QLPreviewPanel.shared(), panel.isVisible {
+            panel.orderOut(nil)
+            return true
+        }
+        guard let first = attachments.first else { return false }
+        return presentQuickLook(attachments: attachments, initialAttachment: first, database: database)
+    }
+
+    @discardableResult
     public func presentQuickLook(
         attachments: [TaskAttachment],
         initialAttachment: TaskAttachment,

@@ -92,6 +92,7 @@ public final class ThingsbookStore: ObservableObject {
             }
             if selectedDestination == .smartView(.inbox) {
                 refreshGoogleTasks(silent: true)
+                refreshAppleReminders(silent: true)
             }
         }
     }
@@ -354,6 +355,13 @@ public final class ThingsbookStore: ObservableObject {
     @Published public var isGoogleTasksLoading: Bool = false
     @Published public var googleTasksError: String? = nil
 
+    // Apple Reminders Inbox Capture Bridge state
+    @Published public var appleRemindersConfig: AppleRemindersConfigEnvelope = AppleRemindersService.loadLocalConfig()
+    @Published public var appleReminderLists: [AppleReminderListInfo] = []
+    @Published public var appleReminderCandidates: [AppleReminderCandidate] = []
+    @Published public var isAppleRemindersLoading: Bool = false
+    @Published public var appleRemindersError: String? = nil
+
     // Backup password prompt state
     @Published public var pendingEncryptedBackupData: Data? = nil
     @Published public var isBackupPasswordSheetPresented = false
@@ -430,6 +438,11 @@ public final class ThingsbookStore: ObservableObject {
         self.googleTaskCandidates = primary.googleTaskCandidates
         self.isGoogleTasksLoading = primary.isGoogleTasksLoading
         self.googleTasksError = primary.googleTasksError
+        self.appleRemindersConfig = primary.appleRemindersConfig
+        self.appleReminderLists = primary.appleReminderLists
+        self.appleReminderCandidates = primary.appleReminderCandidates
+        self.isAppleRemindersLoading = primary.isAppleRemindersLoading
+        self.appleRemindersError = primary.appleRemindersError
 
         reloadSnapshot()
 
@@ -495,6 +508,22 @@ public final class ThingsbookStore: ObservableObject {
         primary.$isGoogleTasksLoading
             .dropFirst()
             .sink { [weak self] loading in self?.isGoogleTasksLoading = loading }
+            .store(in: &mirroredStateCancellables)
+        primary.$appleRemindersConfig
+            .dropFirst()
+            .sink { [weak self] cfg in self?.appleRemindersConfig = cfg }
+            .store(in: &mirroredStateCancellables)
+        primary.$appleReminderLists
+            .dropFirst()
+            .sink { [weak self] lists in self?.appleReminderLists = lists }
+            .store(in: &mirroredStateCancellables)
+        primary.$appleReminderCandidates
+            .dropFirst()
+            .sink { [weak self] items in self?.appleReminderCandidates = items }
+            .store(in: &mirroredStateCancellables)
+        primary.$isAppleRemindersLoading
+            .dropFirst()
+            .sink { [weak self] loading in self?.isAppleRemindersLoading = loading }
             .store(in: &mirroredStateCancellables)
 
         primary.$syncSnapshot
@@ -593,6 +622,7 @@ public final class ThingsbookStore: ObservableObject {
         setupCloudSyncLifecycleObservers()
         setupBackgroundUpdateObserver()
         refreshGoogleTasks(silent: true)
+        refreshAppleReminders(silent: true)
         externalDbMutationObserver = DistributedNotificationCenter.default().addObserver(
             forName: NSNotification.Name(ThingsSQLiteDatabase.externalDatabaseDidMutateNotification),
             object: nil,
@@ -5029,6 +5059,206 @@ public final class ThingsbookStore: ObservableObject {
         Task {
             await cloudSync.saveGoogleTasksCloudEnvelope(next, localOnlyMode: localOnly)
         }
+    }
+
+    // MARK: - Apple Reminders Inbox Capture Bridge (EventKit)
+
+    public func connectAppleReminders() {
+        if let primary = primaryStore {
+            primary.connectAppleReminders()
+            return
+        }
+        isAppleRemindersLoading = true
+        appleRemindersError = nil
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let granted = await AppleRemindersService.shared.requestAccess()
+            self.isAppleRemindersLoading = false
+            guard granted else {
+                let err = self.tr("v39_reminders_permission_denied")
+                self.appleRemindersError = err
+                self.showToast(err)
+                return
+            }
+            var next = self.appleRemindersConfig
+            next.isEnabled = true
+            next.updatedAt = Int64(Date().timeIntervalSince1970 * 1000)
+            self.appleRemindersConfig = next
+            AppleRemindersService.saveLocalConfig(next)
+            self.refreshAppleReminders(silent: true)
+        }
+    }
+
+    public func disconnectAppleReminders() {
+        if let primary = primaryStore {
+            primary.disconnectAppleReminders()
+            return
+        }
+        var next = appleRemindersConfig
+        next.isEnabled = false
+        next.updatedAt = Int64(Date().timeIntervalSince1970 * 1000)
+        appleRemindersConfig = next
+        appleReminderLists = []
+        appleReminderCandidates = []
+        appleRemindersError = nil
+        AppleRemindersService.saveLocalConfig(next)
+    }
+
+    public func updateAppleRemindersSettings(
+        selectedListId: String? = nil,
+        selectedListTitle: String? = nil,
+        autoImportToInbox: Bool? = nil,
+        postImportAction: GoogleTasksPostImportAction? = nil
+    ) {
+        if let primary = primaryStore {
+            primary.updateAppleRemindersSettings(
+                selectedListId: selectedListId,
+                selectedListTitle: selectedListTitle,
+                autoImportToInbox: autoImportToInbox,
+                postImportAction: postImportAction
+            )
+            return
+        }
+        var next = appleRemindersConfig
+        var listChanged = false
+        if let selectedListId {
+            let resolved = selectedListId.trimmingCharacters(in: .whitespacesAndNewlines)
+            let norm = resolved.isEmpty ? "@default" : resolved
+            if next.selectedListId != norm {
+                next.selectedListId = norm
+                listChanged = true
+            }
+        }
+        if let selectedListTitle {
+            next.selectedListTitle = selectedListTitle
+        }
+        if let autoImportToInbox {
+            next.autoImportToInbox = autoImportToInbox
+        }
+        if let postImportAction {
+            next.postImportAction = postImportAction
+        }
+        next.updatedAt = Int64(Date().timeIntervalSince1970 * 1000)
+        appleRemindersConfig = next
+        AppleRemindersService.saveLocalConfig(next)
+        if listChanged || next.autoImportToInbox {
+            refreshAppleReminders(silent: true)
+        }
+    }
+
+    public func refreshAppleReminders(silent: Bool = false) {
+        if let primary = primaryStore {
+            primary.refreshAppleReminders(silent: silent)
+            return
+        }
+        guard appleRemindersConfig.isEnabled, !isAppleRemindersLoading else { return }
+        if !AppleRemindersService.shared.hasFullRemindersAccess() {
+            if !silent {
+                appleRemindersError = tr("v39_reminders_permission_denied")
+            }
+            return
+        }
+        isAppleRemindersLoading = true
+        let cfg = appleRemindersConfig
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let lists = AppleRemindersService.shared.fetchReminderLists()
+            let candidates = await AppleRemindersService.shared.fetchPendingCandidates(config: cfg)
+            self.appleReminderLists = lists
+            self.appleReminderCandidates = candidates
+            self.appleRemindersError = nil
+            self.isAppleRemindersLoading = false
+
+            if self.appleRemindersConfig.autoImportToInbox && !candidates.isEmpty {
+                self.importAllAppleReminders(silent: silent)
+            }
+        }
+    }
+
+    public func importAppleReminder(_ candidate: AppleReminderCandidate, showToastFeedback: Bool = true) {
+        if let primary = primaryStore {
+            primary.importAppleReminder(candidate, showToastFeedback: showToastFeedback)
+            return
+        }
+        guard (try? database.createTask(
+            title: candidate.title,
+            notes: candidate.composedMarkdownNotes,
+            scheduleState: .inbox,
+            deadline: candidate.dueEpochMillis
+        )) != nil else { return }
+
+        var next = appleRemindersConfig
+        next.importedReminderIds = GoogleTasksConfigEnvelope.capDeduplicated(
+            next.importedReminderIds + [candidate.id],
+            limit: 2_000
+        )
+        next.updatedAt = Int64(Date().timeIntervalSince1970 * 1000)
+        appleRemindersConfig = next
+        AppleRemindersService.saveLocalConfig(next)
+        appleReminderCandidates.removeAll { $0.id == candidate.id }
+        AppleRemindersService.shared.applyPostImportAction(candidate: candidate, config: next)
+
+        reloadSnapshot()
+        scheduleCloudSyncDebounced()
+        if showToastFeedback {
+            showToast(trf("v39_reminders_imported_toast", 1))
+        }
+    }
+
+    public func importAllAppleReminders(silent: Bool = false) {
+        if let primary = primaryStore {
+            primary.importAllAppleReminders(silent: silent)
+            return
+        }
+        let batch = appleReminderCandidates
+        guard !batch.isEmpty else { return }
+        var importedIds: [String] = []
+        for candidate in batch {
+            if (try? database.createTask(
+                title: candidate.title,
+                notes: candidate.composedMarkdownNotes,
+                scheduleState: .inbox,
+                deadline: candidate.dueEpochMillis
+            )) != nil {
+                importedIds.append(candidate.id)
+            }
+        }
+        guard !importedIds.isEmpty else { return }
+
+        var next = appleRemindersConfig
+        next.importedReminderIds = GoogleTasksConfigEnvelope.capDeduplicated(
+            next.importedReminderIds + importedIds,
+            limit: 2_000
+        )
+        next.updatedAt = Int64(Date().timeIntervalSince1970 * 1000)
+        appleRemindersConfig = next
+        AppleRemindersService.saveLocalConfig(next)
+        appleReminderCandidates.removeAll()
+        for candidate in batch {
+            AppleRemindersService.shared.applyPostImportAction(candidate: candidate, config: next)
+        }
+
+        reloadSnapshot()
+        scheduleCloudSyncDebounced()
+        if !silent {
+            showToast(trf("v39_reminders_imported_toast", importedIds.count))
+        }
+    }
+
+    public func dismissAppleReminderCandidate(_ candidate: AppleReminderCandidate) {
+        if let primary = primaryStore {
+            primary.dismissAppleReminderCandidate(candidate)
+            return
+        }
+        var next = appleRemindersConfig
+        next.dismissedReminderIds = GoogleTasksConfigEnvelope.capDeduplicated(
+            next.dismissedReminderIds + [candidate.id],
+            limit: 1_000
+        )
+        next.updatedAt = Int64(Date().timeIntervalSince1970 * 1000)
+        appleRemindersConfig = next
+        AppleRemindersService.saveLocalConfig(next)
+        appleReminderCandidates.removeAll { $0.id == candidate.id }
     }
 }
 

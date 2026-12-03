@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.provider.CalendarContract
 import android.util.Log
 import androidx.core.content.ContextCompat
+import com.pv.thingsbook.data.remote.GoogleCalendarService
 import com.pv.thingsbook.domain.model.CalendarEventItem
 import com.pv.thingsbook.domain.model.DeviceCalendarInfo
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -73,6 +74,7 @@ class DeviceCalendarRepository @Inject constructor(
                     val ownerAccount = if (ownerIdx >= 0 && !cursor.isNull(ownerIdx)) cursor.getString(ownerIdx).orEmpty().trim() else ""
 
                     val displayName = rawName.ifBlank { accountName.ifBlank { "Calendar #$calId" } }
+                    if (GoogleCalendarService.isManagedThingsbookCalendarTitle(displayName)) continue
                     val isPrimary = isPrimaryFlag || (accountName.isNotBlank() && accountName.equals(ownerAccount, ignoreCase = true))
 
                     calendars.add(
@@ -170,6 +172,7 @@ class DeviceCalendarRepository @Inject constructor(
 
                     val eventId = if (eventIdIdx >= 0 && !cursor.isNull(eventIdIdx)) cursor.getLong(eventIdIdx) else 0L
                     val calName = if (calNameIdx >= 0 && !cursor.isNull(calNameIdx)) cursor.getString(calNameIdx).orEmpty().trim() else ""
+                    if (GoogleCalendarService.isManagedThingsbookCalendarTitle(calName)) continue
                     val title = if (titleIdx >= 0 && !cursor.isNull(titleIdx)) cursor.getString(titleIdx).orEmpty().trim() else ""
                     val beginMillis = if (beginIdx >= 0 && !cursor.isNull(beginIdx)) cursor.getLong(beginIdx) else continue
                     val rawEndMillis = if (endIdx >= 0 && !cursor.isNull(endIdx)) cursor.getLong(endIdx) else beginMillis

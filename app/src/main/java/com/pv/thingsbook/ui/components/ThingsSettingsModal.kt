@@ -88,6 +88,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.pv.thingsbook.BuildConfig
 import com.pv.thingsbook.R
+import com.pv.thingsbook.data.remote.GoogleCalendarCompletedAction
+import com.pv.thingsbook.data.remote.GoogleCalendarConfigEnvelope
 import com.pv.thingsbook.data.remote.GoogleTaskListInfo
 import com.pv.thingsbook.data.remote.GoogleTasksConfigEnvelope
 import com.pv.thingsbook.data.remote.GoogleTasksPostImportAction
@@ -156,6 +158,13 @@ fun ThingsSettingsModal(
     onDisconnectGoogleTasks: () -> Unit = {},
     onRefreshGoogleTasks: () -> Unit = {},
     onUpdateGoogleTasksSettings: (String?, String?, Boolean?, GoogleTasksPostImportAction?) -> Unit = { _, _, _, _ -> },
+    googleCalendarConfig: GoogleCalendarConfigEnvelope = GoogleCalendarConfigEnvelope(),
+    isGoogleCalendarSyncing: Boolean = false,
+    googleCalendarError: String? = null,
+    onConnectGoogleCalendar: (String, String) -> Unit = { _, _ -> },
+    onDisconnectGoogleCalendar: () -> Unit = {},
+    onSyncGoogleCalendarNow: () -> Unit = {},
+    onUpdateGoogleCalendarSettings: (Boolean?, Boolean?, Boolean?, Boolean?, GoogleCalendarCompletedAction?) -> Unit = { _, _, _, _, _ -> },
     autoCheckUpdatesEnabled: Boolean = true,
     includeBetaUpdates: Boolean = BuildConfig.VERSION_NAME.contains("-"),
     appUpdateState: AppUpdateUiState = AppUpdateUiState.Idle,
@@ -1440,6 +1449,229 @@ fun ThingsSettingsModal(
                     onSetAllCalendarsSelected = onSetAllCalendarsSelected,
                     onRefreshCalendars = onRefreshCalendars
                 )
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // v3.10 Dedicated "Thingsbook" Google Calendar 2-Way Sync Card
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = colors.sidebarBackground,
+                    border = BorderStroke(0.75.dp, colors.hairlineDivider),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.v310_gcal_title),
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = colors.primaryText
+                                )
+                                val statusColor = if (googleCalendarConfig.isConnected) Color(0xFF1E9E52) else colors.secondaryText
+                                Text(
+                                    text = if (googleCalendarConfig.isConnected) {
+                                        stringResource(
+                                            R.string.v310_gcal_status_connected,
+                                            googleCalendarConfig.accountEmail.ifBlank { "Google" }
+                                        )
+                                    } else {
+                                        stringResource(R.string.v310_gcal_status_disconnected)
+                                    },
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = statusColor
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = stringResource(R.string.v310_gcal_desc),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                            color = colors.secondaryText
+                        )
+
+                        if (googleCalendarConfig.isConnected) {
+                            HorizontalDivider(color = colors.hairlineDivider)
+
+                            @Composable
+                            fun GCalToggleRow(labelRes: Int, checked: Boolean, onToggle: (Boolean) -> Unit) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = stringResource(labelRes),
+                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                        color = colors.primaryText,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Switch(
+                                        checked = checked,
+                                        onCheckedChange = { enabled ->
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onToggle(enabled)
+                                        },
+                                        colors = SwitchDefaults.colors(
+                                            checkedThumbColor = Color.White,
+                                            checkedTrackColor = colors.thingsBlue
+                                        )
+                                    )
+                                }
+                            }
+
+                            GCalToggleRow(
+                                labelRes = R.string.v310_gcal_opt_timeblocks,
+                                checked = googleCalendarConfig.syncTimeblockedTasks,
+                                onToggle = { onUpdateGoogleCalendarSettings(it, null, null, null, null) }
+                            )
+                            GCalToggleRow(
+                                labelRes = R.string.v310_gcal_opt_allday,
+                                checked = googleCalendarConfig.syncAllDayScheduledTasks,
+                                onToggle = { onUpdateGoogleCalendarSettings(null, it, null, null, null) }
+                            )
+                            GCalToggleRow(
+                                labelRes = R.string.v310_gcal_opt_deadlines,
+                                checked = googleCalendarConfig.syncUnscheduledDeadlines,
+                                onToggle = { onUpdateGoogleCalendarSettings(null, null, it, null, null) }
+                            )
+                            GCalToggleRow(
+                                labelRes = R.string.v310_gcal_opt_twoway,
+                                checked = googleCalendarConfig.twoWaySyncEnabled,
+                                onToggle = { onUpdateGoogleCalendarSettings(null, null, null, it, null) }
+                            )
+
+                            HorizontalDivider(color = colors.hairlineDivider)
+
+                            var completedMenuExpanded by remember { mutableStateOf(false) }
+                            val completedActionLabel = when (googleCalendarConfig.completedTaskAction) {
+                                GoogleCalendarCompletedAction.REMOVE -> stringResource(R.string.v310_gcal_completed_remove)
+                                GoogleCalendarCompletedAction.MARK_DONE -> stringResource(R.string.v310_gcal_completed_mark)
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.v310_gcal_completed_label),
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                    color = colors.primaryText,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Box {
+                                    OutlinedButton(
+                                        onClick = { completedMenuExpanded = true },
+                                        shape = RoundedCornerShape(9.dp),
+                                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                    ) {
+                                        Text(
+                                            text = completedActionLabel,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = colors.primaryText
+                                        )
+                                    }
+                                    DropdownMenu(
+                                        expanded = completedMenuExpanded,
+                                        onDismissRequest = { completedMenuExpanded = false }
+                                    ) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.v310_gcal_completed_remove)) },
+                                            onClick = {
+                                                completedMenuExpanded = false
+                                                onUpdateGoogleCalendarSettings(null, null, null, null, GoogleCalendarCompletedAction.REMOVE)
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.v310_gcal_completed_mark)) },
+                                            onClick = {
+                                                completedMenuExpanded = false
+                                                onUpdateGoogleCalendarSettings(null, null, null, null, GoogleCalendarCompletedAction.MARK_DONE)
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Button(
+                                    onClick = { onSyncGoogleCalendarNow() },
+                                    enabled = !isGoogleCalendarSyncing,
+                                    colors = ButtonDefaults.buttonColors(containerColor = colors.thingsBlue),
+                                    shape = RoundedCornerShape(9.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    if (isGoogleCalendarSyncing) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(14.dp),
+                                            strokeWidth = 2.dp,
+                                            color = Color.White
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                    }
+                                    Text(
+                                        text = stringResource(R.string.v310_gcal_sync_now_btn),
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = Color.White
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = { onDisconnectGoogleCalendar() },
+                                    shape = RoundedCornerShape(9.dp)
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.v310_gcal_disconnect_btn),
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = colors.deadlineUrgentRed
+                                    )
+                                }
+                            }
+                        } else {
+                            Button(
+                                onClick = { onConnectGoogleCalendar("", "") },
+                                enabled = !isGoogleCalendarSyncing,
+                                colors = ButtonDefaults.buttonColors(containerColor = colors.thingsBlue),
+                                shape = RoundedCornerShape(9.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                if (isGoogleCalendarSyncing) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(14.dp),
+                                        strokeWidth = 2.dp,
+                                        color = Color.White
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                }
+                                Text(
+                                    text = stringResource(R.string.v310_gcal_connect_btn),
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = Color.White
+                                )
+                            }
+                        }
+
+                        if (!googleCalendarError.isNullOrBlank()) {
+                            Text(
+                                text = googleCalendarError,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.deadlineUrgentRed
+                            )
+                        }
+                    }
+                }
 
                 Spacer(modifier = Modifier.height(16.dp))
                 HorizontalDivider(color = colors.hairlineDivider)

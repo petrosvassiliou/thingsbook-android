@@ -409,10 +409,11 @@ final class ThingsbookCoreTests: XCTestCase {
     // MARK: - 7. v2.0.0-beta.11 AppUpdateService Beta Channel, Stable Isolation & Version Bump
 
     func testAppUpdateServiceSemanticVersioningAndBetaIsolationV181() {
-        XCTAssertEqual(AppUpdateService.currentVersion, "3.9.2")
-        XCTAssertEqual(AppUpdateService.displayVersion, "3.9.2")
-        XCTAssertEqual(AppUpdateService.currentBuildNumber, 144)
+        XCTAssertEqual(AppUpdateService.currentVersion, "3.10.0")
+        XCTAssertEqual(AppUpdateService.displayVersion, "3.10.0")
+        XCTAssertEqual(AppUpdateService.currentBuildNumber, 145)
         XCTAssertFalse(AppUpdateService.currentVersionIsPrerelease)
+        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.10.0", current: "3.9.2"))
         XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.9.2", current: "3.9.1"))
         XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.9.1", current: "3.9.0"))
         XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.9.0", current: "3.8.1"))
@@ -8352,6 +8353,150 @@ final class ThingsbookCoreTests: XCTestCase {
                 "v391_when_deadline_mode_desc",
                 "v391_when_deadline_clamp",
                 "v391_when_deadline_preserve_span"
+            ] {
+                XCTAssertNotEqual(ThingsStrings.shared.text(key, lang: lang), key)
+            }
+        }
+    }
+
+    // MARK: - v3.10.0 Dedicated "Thingsbook" Google Calendar 2-Way Sync Tests
+
+    func testV310GoogleCalendarTwoWaySyncPayloadsPullAndEchoSuppression() throws {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Europe/Berlin")!
+
+        func dayMillis(_ year: Int, _ month: Int, _ day: Int) -> Int64 {
+            let d = cal.date(from: DateComponents(year: year, month: month, day: day))!
+            return DateEpochConverter.startOfDayMillis(for: d, calendar: cal)
+        }
+
+        // 1. Deterministic base32hex ID & echo suppression
+        let evId = GoogleCalendarService.deterministicEventId(forTaskId: "task-today-002")
+        XCTAssertEqual(evId.count, 42)
+        XCTAssertTrue(evId.hasPrefix("tb"))
+        let validBase32HexChars = CharacterSet(charactersIn: "0123456789abcdefghijklmnopqrstuv")
+        XCTAssertTrue(evId.unicodeScalars.allSatisfy { validBase32HexChars.contains($0) })
+        XCTAssertTrue(GoogleCalendarService.isManagedThingsbookCalendarTitle("Thingsbook"))
+        XCTAssertTrue(GoogleCalendarService.isManagedThingsbookCalendarTitle("  thingsbook  "))
+        XCTAssertFalse(GoogleCalendarService.isManagedThingsbookCalendarTitle("Personal"))
+
+        let fri = dayMillis(2026, 12, 4)
+        let sun = dayMillis(2026, 12, 6)
+        let mon = dayMillis(2026, 12, 7)
+        let cfg = GoogleCalendarConfigEnvelope(refreshToken: "rt-demo", accountEmail: "user@example.com")
+
+        // 2. Timed timeblock payload
+        let timedTask = TaskItem(
+            id: "task-timed-1",
+            title: "Architecture Deep Work",
+            notes: "Review API spec",
+            status: .open,
+            scheduleState: .today,
+            whenDate: fri,
+            deadline: sun,
+            scheduledStartMinutes: 14 * 60 + 30,
+            durationMinutes: 60,
+            createdAt: 1_000,
+            updatedAt: 2_000
+        )
+        let timedDesired = try XCTUnwrap(
+            GoogleCalendarService.buildDesiredEventPayload(
+                for: timedTask,
+                config: cfg,
+                todayMillis: fri,
+                calendar: cal
+            )
+        )
+        XCTAssertFalse(timedDesired.isAllDay)
+        XCTAssertEqual(timedDesired.scheduleFingerprint, "TIMED|2026-12-04|870|60")
+        XCTAssertTrue(timedDesired.descriptionText.contains("thingsbook://task/task-timed-1"))
+
+        // 3. Multi-day all-day scheduled task (Fri -> Sun inclusive => exclusive end 2026-12-07)
+        let multiDayTask = TaskItem(
+            id: "task-span-1",
+            title: "Weekend Sprint",
+            status: .open,
+            scheduleState: .today,
+            whenDate: fri,
+            deadline: sun,
+            createdAt: 1_000,
+            updatedAt: 2_000
+        )
+        let spanDesired = try XCTUnwrap(
+            GoogleCalendarService.buildDesiredEventPayload(
+                for: multiDayTask,
+                config: cfg,
+                todayMillis: fri,
+                calendar: cal
+            )
+        )
+        XCTAssertTrue(spanDesired.isAllDay)
+        XCTAssertEqual(spanDesired.startDateYmd, "2026-12-04")
+        XCTAssertEqual(spanDesired.endExclusiveDateYmd, "2026-12-07")
+
+        // 4. 2-Way Pull: moving timed event in Google Calendar to Monday 10:00 (90m) updates When, Timeblock, and clamps End Date to Monday
+        let movedStartDate = cal.date(from: DateComponents(year: 2026, month: 12, day: 7, hour: 10, minute: 0))!
+        let movedStartMs = Int64(movedStartDate.timeIntervalSince1970 * 1000.0)
+        let movedEndMs = movedStartMs + 90 * 60_000
+        let remoteMovedTimed = GoogleCalendarRemoteEvent(
+            eventId: timedDesired.eventId,
+            status: "confirmed",
+            taskId: timedTask.id,
+            kind: "TIMED",
+            summary: timedTask.title,
+            isAllDay: false,
+            startDateYmd: nil,
+            endExclusiveDateYmd: nil,
+            startEpochMillis: movedStartMs,
+            endEpochMillis: movedEndMs,
+            pushedFingerprint: timedDesired.scheduleFingerprint,
+            syncSignature: timedDesired.syncSignature,
+            pushedTaskUpdatedAt: 2_000,
+            remoteUpdatedMillis: 5_000
+        )
+        let pullTimed = try XCTUnwrap(
+            GoogleCalendarService.computePullUpdateIfChangedInCalendar(
+                remoteEvent: remoteMovedTimed,
+                localTask: timedTask,
+                config: cfg,
+                whenEndDateMode: .clamp,
+                todayMillis: fri,
+                nowMillis: 6_000,
+                calendar: cal
+            )
+        )
+        XCTAssertEqual(pullTimed.nextScheduleState, .upcoming)
+        XCTAssertEqual(pullTimed.nextWhenMillis, mon)
+        XCTAssertEqual(pullTimed.nextDeadlineMillis, mon)
+        XCTAssertEqual(pullTimed.nextScheduledStartMinutes, 10 * 60)
+        XCTAssertEqual(pullTimed.nextDurationMinutes, 90)
+
+        // Newer local task edit wins over older Google Calendar event
+        var locallyNewerTask = timedTask
+        locallyNewerTask.updatedAt = 9_999
+        XCTAssertNil(
+            GoogleCalendarService.computePullUpdateIfChangedInCalendar(
+                remoteEvent: remoteMovedTimed,
+                localTask: locallyNewerTask,
+                config: cfg,
+                whenEndDateMode: .clamp,
+                todayMillis: fri,
+                nowMillis: 10_000,
+                calendar: cal
+            )
+        )
+
+        for lang in [AppLanguage.en, .de, .fr, .it, .es] {
+            for key in [
+                "v310_gcal_title",
+                "v310_gcal_desc",
+                "v310_gcal_connect_btn",
+                "v310_gcal_sync_now_btn",
+                "v310_gcal_opt_timeblocks",
+                "v310_gcal_opt_allday",
+                "v310_gcal_opt_deadlines",
+                "v310_gcal_opt_twoway",
+                "v310_gcal_completed_label"
             ] {
                 XCTAssertNotEqual(ThingsStrings.shared.text(key, lang: lang), key)
             }

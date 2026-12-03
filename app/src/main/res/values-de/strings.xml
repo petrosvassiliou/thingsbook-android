@@ -734,4 +734,21 @@
     <string name="v391_when_deadline_mode_desc">Legt fest, wie sich das Enddatum anpasst, wenn du das Wann-Datum verschiebst.</string>
     <string name="v391_when_deadline_clamp">Nur bei Überschreitung anpassen</string>
     <string name="v391_when_deadline_preserve_span">Dauer beibehalten (mitschieben)</string>
+    <string name="v310_gcal_title">Thingsbook Google Kalender (2-Wege-Sync)</string>
+    <string name="v310_gcal_desc">Veröffentlicht Aufgaben und Zeitblöcke in einem eigenen „Thingsbook“-Kalender in Google Kalender und synchronisiert Terminänderungen zurück.</string>
+    <string name="v310_gcal_connect_btn">Google Kalender verbinden</string>
+    <string name="v310_gcal_disconnect_btn">Trennen</string>
+    <string name="v310_gcal_sync_now_btn">Kalender jetzt synchronisieren</string>
+    <string name="v310_gcal_status_connected">Verbunden (%1$s) · Kalender: Thingsbook</string>
+    <string name="v310_gcal_status_disconnected">Nicht verbunden</string>
+    <string name="v310_gcal_connected_toast">Google Kalender verbunden — Kalender „Thingsbook“ ist bereit</string>
+    <string name="v310_gcal_disconnected_toast">Google Kalender getrennt</string>
+    <string name="v310_gcal_synced_toast">Thingsbook-Kalender synchronisiert (%1$d gesendet, %2$d vom Kalender übernommen)</string>
+    <string name="v310_gcal_opt_timeblocks">Zeitblöcke veröffentlichen</string>
+    <string name="v310_gcal_opt_allday">Ganztägige &amp; mehrtägige geplante Aufgaben veröffentlichen</string>
+    <string name="v310_gcal_opt_deadlines">Fristen &amp; Meilensteine ohne Wann-Datum veröffentlichen</string>
+    <string name="v310_gcal_opt_twoway">2-Wege-Sync (Verschieben in Google Kalender aktualisiert Thingsbook)</string>
+    <string name="v310_gcal_completed_label">Bei erledigten Aufgaben</string>
+    <string name="v310_gcal_completed_remove">Aus Kalender entfernen</string>
+    <string name="v310_gcal_completed_mark">Mit ✓ im Kalender behalten</string>
 </resources>

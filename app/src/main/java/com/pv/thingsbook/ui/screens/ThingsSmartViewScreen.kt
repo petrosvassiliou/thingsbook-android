@@ -4603,6 +4603,9 @@ private fun ThingsModalsOverlay(
         val googleTaskLists by viewModel.googleTaskLists.collectAsState()
         val isGoogleTasksLoading by viewModel.isGoogleTasksLoading.collectAsState()
         val googleTasksError by viewModel.googleTasksError.collectAsState()
+        val googleCalendarConfig by viewModel.googleCalendarConfig.collectAsState()
+        val isGoogleCalendarSyncing by viewModel.isGoogleCalendarSyncing.collectAsState()
+        val googleCalendarError by viewModel.googleCalendarError.collectAsState()
         ThingsSettingsModal(
             isLocalOnlyDbMode = isLocalOnlyDbMode,
             syncStatus = syncStatus,
@@ -4656,6 +4659,21 @@ private fun ThingsModalsOverlay(
             onRefreshGoogleTasks = { viewModel.refreshGoogleTasks(silent = false) },
             onUpdateGoogleTasksSettings = { lid, ltitle, autoImp, action ->
                 viewModel.updateGoogleTasksSettings(lid, ltitle, autoImp, action)
+            },
+            googleCalendarConfig = googleCalendarConfig,
+            isGoogleCalendarSyncing = isGoogleCalendarSyncing,
+            googleCalendarError = googleCalendarError,
+            onConnectGoogleCalendar = { cid, secret -> viewModel.connectGoogleCalendar(cid, secret) },
+            onDisconnectGoogleCalendar = { viewModel.disconnectGoogleCalendar() },
+            onSyncGoogleCalendarNow = { viewModel.syncGoogleCalendarNow(silent = false) },
+            onUpdateGoogleCalendarSettings = { tb, ad, dl, twoWay, comp ->
+                viewModel.updateGoogleCalendarSettings(
+                    syncTimeblockedTasks = tb,
+                    syncAllDayScheduledTasks = ad,
+                    syncUnscheduledDeadlines = dl,
+                    twoWaySyncEnabled = twoWay,
+                    completedTaskAction = comp
+                )
             },
             onSetLocalOnlyDbMode = { viewModel.setLocalOnlyDbMode(it) },
             onOpenAuthAndSyncModal = {

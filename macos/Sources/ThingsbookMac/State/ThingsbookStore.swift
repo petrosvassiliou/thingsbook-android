@@ -362,6 +362,11 @@ public final class ThingsbookStore: ObservableObject {
     @Published public var isAppleRemindersLoading: Bool = false
     @Published public var appleRemindersError: String? = nil
 
+    // Google Calendar 2-Way Sync state ("Thingsbook" dedicated secondary calendar)
+    @Published public var googleCalendarConfig: GoogleCalendarConfigEnvelope = GoogleCalendarService.loadLocalConfig()
+    @Published public var isGoogleCalendarSyncing: Bool = false
+    @Published public var googleCalendarError: String? = nil
+
     // Backup password prompt state
     @Published public var pendingEncryptedBackupData: Data? = nil
     @Published public var isBackupPasswordSheetPresented = false
@@ -391,6 +396,8 @@ public final class ThingsbookStore: ObservableObject {
     private var focusTimerCancellable: Timer?
     private var midnightTimer: Timer?
     private var syncDebounceTask: Task<Void, Never>?
+    private var googleCalendarDebounceTask: Task<Void, Never>?
+    private var isApplyingGoogleCalendarPull: Bool = false
     private var backgroundSyncTask: Task<Void, Never>?
     private var updateDownloadTask: Task<Void, Never>?
     private var backgroundUpdateCheckTask: Task<Void, Never>?
@@ -443,6 +450,9 @@ public final class ThingsbookStore: ObservableObject {
         self.appleReminderCandidates = primary.appleReminderCandidates
         self.isAppleRemindersLoading = primary.isAppleRemindersLoading
         self.appleRemindersError = primary.appleRemindersError
+        self.googleCalendarConfig = primary.googleCalendarConfig
+        self.isGoogleCalendarSyncing = primary.isGoogleCalendarSyncing
+        self.googleCalendarError = primary.googleCalendarError
 
         reloadSnapshot()
 
@@ -623,6 +633,7 @@ public final class ThingsbookStore: ObservableObject {
         setupBackgroundUpdateObserver()
         refreshGoogleTasks(silent: true)
         refreshAppleReminders(silent: true)
+        syncGoogleCalendarNow(silent: true)
         externalDbMutationObserver = DistributedNotificationCenter.default().addObserver(
             forName: NSNotification.Name(ThingsSQLiteDatabase.externalDatabaseDidMutateNotification),
             object: nil,
@@ -3636,6 +3647,9 @@ public final class ThingsbookStore: ObservableObject {
             primary.scheduleCloudSyncDebounced()
             return
         }
+        if !isApplyingGoogleCalendarPull {
+            scheduleGoogleCalendarSyncDebounced()
+        }
         guard !preferences.localOnlyDbMode else { return }
         syncDebounceTask?.cancel()
         syncDebounceTask = Task {
@@ -4175,6 +4189,12 @@ public final class ThingsbookStore: ObservableObject {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 await self.tickCalendarClockAndRolloverIfNeeded(forceCalendarReload: true)
+                let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
+                if self.googleCalendarConfig.isConnected,
+                   self.googleCalendarConfig.syncEnabled,
+                   nowMs - self.googleCalendarConfig.lastSyncedAt >= 45_000 {
+                    self.syncGoogleCalendarNow(silent: true)
+                }
                 guard !self.preferences.localOnlyDbMode else { return }
                 if await self.cloudSync.isAuthenticated {
                     await self.cloudSync.ensureLiveWakeStreamRunning(localOnlyMode: false)
@@ -4192,6 +4212,12 @@ public final class ThingsbookStore: ObservableObject {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 await self.tickCalendarClockAndRolloverIfNeeded(forceCalendarReload: true)
+                let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
+                if self.googleCalendarConfig.isConnected,
+                   self.googleCalendarConfig.syncEnabled,
+                   nowMs - self.googleCalendarConfig.lastSyncedAt >= 45_000 {
+                    self.syncGoogleCalendarNow(silent: true)
+                }
                 guard !self.preferences.localOnlyDbMode else { return }
                 if await self.cloudSync.isAuthenticated {
                     await self.cloudSync.stopLiveWakeStream()
@@ -5319,6 +5345,225 @@ public final class ThingsbookStore: ObservableObject {
         appleRemindersConfig = next
         AppleRemindersService.saveLocalConfig(next)
         appleReminderCandidates.removeAll { $0.id == candidate.id }
+    }
+
+    // MARK: - 2-Way Google Calendar Sync ("Thingsbook" Secondary Calendar)
+
+    public func connectGoogleCalendar(
+        clientId: String = GoogleTasksService.builtInClientId,
+        clientSecret: String = ""
+    ) {
+        if let primary = primaryStore {
+            primary.connectGoogleCalendar(clientId: clientId, clientSecret: clientSecret)
+            return
+        }
+        let cleanId = clientId.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedId = cleanId.isEmpty ? GoogleTasksService.builtInClientId : cleanId
+        let cleanSecret = clientSecret.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !isGoogleCalendarSyncing else { return }
+        isGoogleCalendarSyncing = true
+        googleCalendarError = nil
+
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                let auth = try await GoogleCalendarService.shared.authorizeInteractively(
+                    clientId: resolvedId,
+                    clientSecret: cleanSecret
+                )
+                var next = self.googleCalendarConfig
+                next.clientId = resolvedId
+                next.clientSecret = cleanSecret
+                next.refreshToken = auth.refreshToken
+                next.accountEmail = auth.email
+                next.syncEnabled = true
+                next.updatedAt = Int64(Date().timeIntervalSince1970 * 1000)
+
+                let ensuredCalId = try await GoogleCalendarService.shared.ensureThingsbookCalendar(config: next)
+                next.calendarId = ensuredCalId
+                next.calendarSummary = GoogleCalendarService.managedCalendarName
+                next.updatedAt = Int64(Date().timeIntervalSince1970 * 1000)
+
+                self.googleCalendarConfig = next
+                GoogleCalendarService.saveLocalConfig(next)
+                await self.cloudSync.saveGoogleCalendarCloudEnvelope(next, localOnlyMode: self.preferences.localOnlyDbMode)
+                self.isGoogleCalendarSyncing = false
+                self.showToast(self.tr("v310_gcal_connected_toast"))
+                self.syncGoogleCalendarNow(silent: true)
+            } catch GoogleCalendarError.authorizationCancelled {
+                self.isGoogleCalendarSyncing = false
+            } catch {
+                self.isGoogleCalendarSyncing = false
+                self.googleCalendarError = error.localizedDescription
+                self.showToast(error.localizedDescription)
+            }
+        }
+    }
+
+    public func disconnectGoogleCalendar() {
+        if let primary = primaryStore {
+            primary.disconnectGoogleCalendar()
+            return
+        }
+        googleCalendarDebounceTask?.cancel()
+        var cleared = googleCalendarConfig
+        cleared.refreshToken = ""
+        cleared.accountEmail = ""
+        cleared.updatedAt = Int64(Date().timeIntervalSince1970 * 1000)
+        googleCalendarConfig = cleared
+        googleCalendarError = nil
+        GoogleCalendarService.saveLocalConfig(cleared)
+        let localOnly = preferences.localOnlyDbMode
+        Task {
+            await GoogleCalendarService.shared.invalidateAccessToken()
+            await cloudSync.saveGoogleCalendarCloudEnvelope(cleared, localOnlyMode: localOnly)
+        }
+        showToast(tr("v310_gcal_disconnected_toast"))
+    }
+
+    public func updateGoogleCalendarSettings(
+        syncEnabled: Bool? = nil,
+        syncTimeblockedTasks: Bool? = nil,
+        syncAllDayScheduledTasks: Bool? = nil,
+        syncUnscheduledDeadlines: Bool? = nil,
+        twoWaySyncEnabled: Bool? = nil,
+        completedTaskAction: GoogleCalendarCompletedAction? = nil
+    ) {
+        if let primary = primaryStore {
+            primary.updateGoogleCalendarSettings(
+                syncEnabled: syncEnabled,
+                syncTimeblockedTasks: syncTimeblockedTasks,
+                syncAllDayScheduledTasks: syncAllDayScheduledTasks,
+                syncUnscheduledDeadlines: syncUnscheduledDeadlines,
+                twoWaySyncEnabled: twoWaySyncEnabled,
+                completedTaskAction: completedTaskAction
+            )
+            return
+        }
+        var next = googleCalendarConfig
+        if let syncEnabled { next.syncEnabled = syncEnabled }
+        if let syncTimeblockedTasks { next.syncTimeblockedTasks = syncTimeblockedTasks }
+        if let syncAllDayScheduledTasks { next.syncAllDayScheduledTasks = syncAllDayScheduledTasks }
+        if let syncUnscheduledDeadlines { next.syncUnscheduledDeadlines = syncUnscheduledDeadlines }
+        if let twoWaySyncEnabled { next.twoWaySyncEnabled = twoWaySyncEnabled }
+        if let completedTaskAction { next.completedTaskAction = completedTaskAction }
+        next.updatedAt = Int64(Date().timeIntervalSince1970 * 1000)
+        googleCalendarConfig = next
+        GoogleCalendarService.saveLocalConfig(next)
+        let localOnly = preferences.localOnlyDbMode
+        Task {
+            await cloudSync.saveGoogleCalendarCloudEnvelope(next, localOnlyMode: localOnly)
+        }
+        if next.isConnected && next.syncEnabled {
+            scheduleGoogleCalendarSyncDebounced()
+        }
+    }
+
+    public func scheduleGoogleCalendarSyncDebounced() {
+        if let primary = primaryStore {
+            primary.scheduleGoogleCalendarSyncDebounced()
+            return
+        }
+        guard googleCalendarConfig.isConnected, googleCalendarConfig.syncEnabled else { return }
+        googleCalendarDebounceTask?.cancel()
+        googleCalendarDebounceTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            guard !Task.isCancelled, let self else { return }
+            self.syncGoogleCalendarNow(silent: true)
+        }
+    }
+
+    public func syncGoogleCalendarNow(silent: Bool = false) {
+        if let primary = primaryStore {
+            primary.syncGoogleCalendarNow(silent: silent)
+            return
+        }
+        guard !isGoogleCalendarSyncing else { return }
+        let localOnly = preferences.localOnlyDbMode
+
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            if !silent {
+                self.isGoogleCalendarSyncing = true
+                self.googleCalendarError = nil
+            }
+            if let remoteEnv = await self.cloudSync.fetchGoogleCalendarCloudEnvelope(localOnlyMode: localOnly) {
+                let merged = self.googleCalendarConfig.merged(with: remoteEnv)
+                if merged != self.googleCalendarConfig {
+                    self.googleCalendarConfig = merged
+                    GoogleCalendarService.saveLocalConfig(merged)
+                }
+            }
+
+            let cfg = self.googleCalendarConfig
+            guard cfg.isConnected, cfg.syncEnabled else {
+                self.isGoogleCalendarSyncing = false
+                return
+            }
+
+            self.isGoogleCalendarSyncing = true
+            let candidateTasks = self.allOpenTasks + Array(self.logbookTasks.prefix(200))
+            let endMode = WhenEndDateMode.normalized(self.preferences.whenEndDateMode)
+
+            do {
+                let summary = try await GoogleCalendarService.shared.syncTwoWay(
+                    tasks: candidateTasks,
+                    config: cfg,
+                    whenEndDateMode: endMode
+                )
+
+                if !summary.pulledUpdates.isEmpty {
+                    let byId = Dictionary(self.allOpenTasks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                    self.isApplyingGoogleCalendarPull = true
+                    defer { self.isApplyingGoogleCalendarPull = false }
+                    for pull in summary.pulledUpdates {
+                        guard var existing = byId[pull.taskId] else { continue }
+                        existing.scheduleState = pull.nextScheduleState
+                        existing.whenDate = pull.nextWhenMillis
+                        existing.deadline = pull.nextDeadlineMillis
+                        existing.scheduledStartMinutes = pull.nextScheduledStartMinutes
+                        existing.durationMinutes = pull.nextDurationMinutes
+                        existing.updatedAt = pull.appliedAtMillis
+                        try? self.database.updateTask(existing, tagIds: existing.tagIds)
+                    }
+                    self.reloadSnapshot()
+                    NotificationReminderService.shared.syncAllTaskReminders(
+                        openTasks: self.allOpenTasks,
+                        lang: self.preferences.language
+                    )
+                    if !self.preferences.localOnlyDbMode {
+                        Task {
+                            await self.cloudSync.pushDirtyFast(localOnlyMode: false)
+                        }
+                    }
+                }
+
+                var nextCfg = self.googleCalendarConfig
+                let calendarChanged = nextCfg.calendarId != summary.calendarId
+                nextCfg.calendarId = summary.calendarId
+                nextCfg.lastSyncedAt = Int64(Date().timeIntervalSince1970 * 1000)
+                if calendarChanged {
+                    nextCfg.updatedAt = nextCfg.lastSyncedAt
+                }
+                self.googleCalendarConfig = nextCfg
+                GoogleCalendarService.saveLocalConfig(nextCfg)
+                if calendarChanged {
+                    await self.cloudSync.saveGoogleCalendarCloudEnvelope(nextCfg, localOnlyMode: localOnly)
+                }
+
+                self.googleCalendarError = nil
+                self.isGoogleCalendarSyncing = false
+                if !silent {
+                    self.showToast(self.trf("v310_gcal_synced_toast", summary.pushedCount, summary.pulledUpdates.count))
+                }
+            } catch {
+                self.isGoogleCalendarSyncing = false
+                if !silent {
+                    self.googleCalendarError = error.localizedDescription
+                    self.showToast(error.localizedDescription)
+                }
+            }
+        }
     }
 }
 

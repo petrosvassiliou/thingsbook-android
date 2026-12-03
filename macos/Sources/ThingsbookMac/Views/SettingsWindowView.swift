@@ -1286,67 +1286,67 @@ public struct SettingsWindowView: View {
     }
 
     private var calendarTab: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 10) {
-                Text(store.tr("macos_calendar_section"))
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.secondary)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(store.tr("macos_calendar_section"))
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.secondary)
 
-                HStack(alignment: .top, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(store.tr("settings_calendar_enable_title"))
-                            .font(.system(size: 13.5, weight: .semibold))
-                        Text(store.tr("macos_calendar_enable_desc"))
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(.secondary)
+                    HStack(alignment: .top, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(store.tr("settings_calendar_enable_title"))
+                                .font(.system(size: 13.5, weight: .semibold))
+                            Text(store.tr("macos_calendar_enable_desc"))
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Toggle("", isOn: $store.preferences.calendarEventsEnabled)
+                            .toggleStyle(.switch)
+                            .labelsHidden()
+                            .onChange(of: store.preferences.calendarEventsEnabled) { _, enabled in
+                                if enabled {
+                                    Task { await store.refreshCalendarEvents() }
+                                } else {
+                                    store.calendarEvents = []
+                                }
+                            }
                     }
-                    Spacer()
-                    Toggle("", isOn: $store.preferences.calendarEventsEnabled)
-                        .toggleStyle(.switch)
-                        .labelsHidden()
-                        .onChange(of: store.preferences.calendarEventsEnabled) { _, enabled in
-                            if enabled {
+                }
+                .padding(14)
+                .thingsCardSurface(cornerRadius: 11)
+
+                if store.preferences.calendarEventsEnabled {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 8) {
+                            Text(store.trf("settings_calendar_select_hint", selectedCalendarCount, store.availableCalendars.count))
+                                .font(.system(size: 12.5, weight: .semibold))
+                            Spacer()
+                            Button(store.tr("settings_calendar_select_all")) {
+                                store.preferences.selectedCalendarIds = store.availableCalendars.map(\.id)
                                 Task { await store.refreshCalendarEvents() }
-                            } else {
+                            }
+                            .controlSize(.small)
+
+                            Button(store.tr("settings_calendar_select_none")) {
+                                store.preferences.selectedCalendarIds = ["__none__"]
                                 store.calendarEvents = []
                             }
-                        }
-                }
-            }
-            .padding(14)
-            .thingsCardSurface(cornerRadius: 11)
+                            .controlSize(.small)
 
-            if store.preferences.calendarEventsEnabled {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 8) {
-                        Text(store.trf("settings_calendar_select_hint", selectedCalendarCount, store.availableCalendars.count))
-                            .font(.system(size: 12.5, weight: .semibold))
-                        Spacer()
-                        Button(store.tr("settings_calendar_select_all")) {
-                            store.preferences.selectedCalendarIds = store.availableCalendars.map(\.id)
-                            Task { await store.refreshCalendarEvents() }
+                            Button(store.tr("macos_calendar_refresh")) {
+                                Task { await store.refreshCalendarEvents() }
+                            }
+                            .controlSize(.small)
                         }
-                        .controlSize(.small)
 
-                        Button(store.tr("settings_calendar_select_none")) {
-                            store.preferences.selectedCalendarIds = ["__none__"]
-                            store.calendarEvents = []
-                        }
-                        .controlSize(.small)
-
-                        Button(store.tr("macos_calendar_refresh")) {
-                            Task { await store.refreshCalendarEvents() }
-                        }
-                        .controlSize(.small)
-                    }
-
-                    if store.availableCalendars.isEmpty {
-                        Text(store.tr("settings_calendar_none_found"))
-                            .font(.system(size: 12.5))
-                            .foregroundStyle(.secondary)
-                            .padding(.vertical, 16)
-                    } else {
-                        ScrollView {
+                        if store.availableCalendars.isEmpty {
+                            Text(store.tr("settings_calendar_none_found"))
+                                .font(.system(size: 12.5))
+                                .foregroundStyle(.secondary)
+                                .padding(.vertical, 12)
+                        } else {
                             VStack(alignment: .leading, spacing: 6) {
                                 ForEach(store.availableCalendars) { cal in
                                     let isSelected = store.preferences.selectedCalendarIds.isEmpty
@@ -1384,13 +1384,186 @@ public struct SettingsWindowView: View {
                             }
                         }
                     }
+                    .padding(14)
+                    .thingsCardSurface(cornerRadius: 11)
                 }
-                .padding(14)
-                .thingsCardSurface(cornerRadius: 11)
+
+                googleCalendarSettingsCard
             }
-            Spacer()
+            .padding(6)
         }
-        .padding(6)
+    }
+
+    private var googleCalendarSettingsCard: some View {
+        let cfg = store.googleCalendarConfig
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "calendar.badge.clock")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(ThingsMacPalette.accentBlue)
+                    .padding(.top, 2)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 8) {
+                        Text(store.tr("v310_gcal_title"))
+                            .font(.system(size: 13.5, weight: .semibold))
+
+                        HStack(spacing: 5) {
+                            Circle()
+                                .fill(cfg.isConnected ? ThingsMacPalette.logbookGreen : Color.secondary.opacity(0.5))
+                                .frame(width: 7, height: 7)
+                            Text(
+                                cfg.isConnected
+                                    ? store.trf("v310_gcal_status_connected", cfg.accountEmail.isEmpty ? "Google" : cfg.accountEmail)
+                                    : store.tr("v310_gcal_status_disconnected")
+                            )
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(cfg.isConnected ? ThingsMacPalette.logbookGreen : .secondary)
+                        }
+                    }
+
+                    Text(store.tr("v310_gcal_desc"))
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Spacer(minLength: 8)
+
+                if cfg.isConnected {
+                    HStack(spacing: 8) {
+                        Button {
+                            store.syncGoogleCalendarNow(silent: false)
+                        } label: {
+                            HStack(spacing: 5) {
+                                if store.isGoogleCalendarSyncing {
+                                    ProgressView().controlSize(.mini)
+                                } else {
+                                    Image(systemName: "arrow.triangle.2.circlepath")
+                                }
+                                Text(store.tr("v310_gcal_sync_now_btn"))
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(ThingsMacPalette.accentBlue)
+                        .controlSize(.small)
+                        .disabled(store.isGoogleCalendarSyncing)
+
+                        Button(role: .destructive) {
+                            store.disconnectGoogleCalendar()
+                        } label: {
+                            Text(store.tr("v310_gcal_disconnect_btn"))
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
+                } else {
+                    Button {
+                        store.connectGoogleCalendar()
+                    } label: {
+                        HStack(spacing: 5) {
+                            if store.isGoogleCalendarSyncing {
+                                ProgressView().controlSize(.mini)
+                            } else {
+                                Image(systemName: "link.badge.plus")
+                            }
+                            Text(store.tr("v310_gcal_connect_btn"))
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(ThingsMacPalette.accentBlue)
+                    .controlSize(.small)
+                    .disabled(store.isGoogleCalendarSyncing)
+                }
+            }
+
+            if cfg.isConnected {
+                Divider()
+
+                VStack(alignment: .leading, spacing: 9) {
+                    HStack {
+                        Text(store.tr("v310_gcal_opt_timeblocks"))
+                            .font(.system(size: 12.5, weight: .medium))
+                        Spacer()
+                        Toggle("", isOn: Binding(
+                            get: { cfg.syncTimeblockedTasks },
+                            set: { store.updateGoogleCalendarSettings(syncTimeblockedTasks: $0) }
+                        ))
+                        .toggleStyle(.switch)
+                        .labelsHidden()
+                    }
+
+                    HStack {
+                        Text(store.tr("v310_gcal_opt_allday"))
+                            .font(.system(size: 12.5, weight: .medium))
+                        Spacer()
+                        Toggle("", isOn: Binding(
+                            get: { cfg.syncAllDayScheduledTasks },
+                            set: { store.updateGoogleCalendarSettings(syncAllDayScheduledTasks: $0) }
+                        ))
+                        .toggleStyle(.switch)
+                        .labelsHidden()
+                    }
+
+                    HStack {
+                        Text(store.tr("v310_gcal_opt_deadlines"))
+                            .font(.system(size: 12.5, weight: .medium))
+                        Spacer()
+                        Toggle("", isOn: Binding(
+                            get: { cfg.syncUnscheduledDeadlines },
+                            set: { store.updateGoogleCalendarSettings(syncUnscheduledDeadlines: $0) }
+                        ))
+                        .toggleStyle(.switch)
+                        .labelsHidden()
+                    }
+
+                    HStack {
+                        Text(store.tr("v310_gcal_opt_twoway"))
+                            .font(.system(size: 12.5, weight: .medium))
+                        Spacer()
+                        Toggle("", isOn: Binding(
+                            get: { cfg.twoWaySyncEnabled },
+                            set: { store.updateGoogleCalendarSettings(twoWaySyncEnabled: $0) }
+                        ))
+                        .toggleStyle(.switch)
+                        .labelsHidden()
+                    }
+
+                    Divider()
+
+                    HStack(spacing: 12) {
+                        Text(store.tr("v310_gcal_completed_label"))
+                            .font(.system(size: 12.5, weight: .medium))
+                        Spacer()
+                        Picker(
+                            "",
+                            selection: Binding<GoogleCalendarCompletedAction>(
+                                get: { cfg.completedTaskAction },
+                                set: { store.updateGoogleCalendarSettings(completedTaskAction: $0) }
+                            )
+                        ) {
+                            Text(store.tr("v310_gcal_completed_remove")).tag(GoogleCalendarCompletedAction.remove)
+                            Text(store.tr("v310_gcal_completed_mark")).tag(GoogleCalendarCompletedAction.markDone)
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.menu)
+                        .fixedSize(horizontal: true, vertical: false)
+                    }
+                }
+            }
+
+            if let err = store.googleCalendarError, !err.isEmpty {
+                Text(err)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(ThingsMacPalette.deadlineCrimson)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(14)
+        .thingsCardSurface(cornerRadius: 11)
+        .onAppear {
+            store.syncGoogleCalendarNow(silent: true)
+        }
     }
 
     // MARK: - Tab 4: Notifications & Daily Digest

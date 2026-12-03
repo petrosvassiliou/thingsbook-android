@@ -734,4 +734,21 @@
     <string name="v391_when_deadline_mode_desc">Choisissez comment l’échéance s’adapte lorsque vous déplacez la date « Quand ».</string>
     <string name="v391_when_deadline_clamp">Décaler seulement si dépassée</string>
     <string name="v391_when_deadline_preserve_span">Conserver la durée (décaler)</string>
+    <string name="v310_gcal_title">Google Agenda Thingsbook (sync bidirectionnelle)</string>
+    <string name="v310_gcal_desc">Publie vos tâches et créneaux dans un agenda dédié « Thingsbook » sur Google Agenda et synchronise les modifications en retour.</string>
+    <string name="v310_gcal_connect_btn">Connecter Google Agenda</string>
+    <string name="v310_gcal_disconnect_btn">Déconnecter</string>
+    <string name="v310_gcal_sync_now_btn">Synchroniser l’agenda</string>
+    <string name="v310_gcal_status_connected">Connecté (%1$s) · Agenda : Thingsbook</string>
+    <string name="v310_gcal_status_disconnected">Non connecté</string>
+    <string name="v310_gcal_connected_toast">Google Agenda connecté — l’agenda « Thingsbook » est prêt</string>
+    <string name="v310_gcal_disconnected_toast">Google Agenda déconnecté</string>
+    <string name="v310_gcal_synced_toast">Agenda Thingsbook synchronisé (%1$d envoyées, %2$d mises à jour)</string>
+    <string name="v310_gcal_opt_timeblocks">Publier les créneaux horaires</string>
+    <string name="v310_gcal_opt_allday">Publier les tâches planifiées sur la journée / plusieurs jours</string>
+    <string name="v310_gcal_opt_deadlines">Publier les échéances et jalons non planifiés</string>
+    <string name="v310_gcal_opt_twoway">Sync bidirectionnelle (déplacer dans Google Agenda met à jour Thingsbook)</string>
+    <string name="v310_gcal_completed_label">Lorsqu’une tâche est terminée</string>
+    <string name="v310_gcal_completed_remove">Retirer de l’agenda</string>
+    <string name="v310_gcal_completed_mark">Conserver avec ✓</string>
 </resources>

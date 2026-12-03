@@ -734,4 +734,21 @@
     <string name="v391_when_deadline_mode_desc">Choose how the end date adjusts when you move a task\'s start (&quot;When&quot;) date.</string>
     <string name="v391_when_deadline_clamp">Push only if exceeded</string>
     <string name="v391_when_deadline_preserve_span">Shift to keep duration</string>
+    <string name="v310_gcal_title">Thingsbook Google Calendar (2-Way Sync)</string>
+    <string name="v310_gcal_desc">Publishes your tasks and timeblocks to a dedicated &quot;Thingsbook&quot; calendar in Google Calendar and syncs date/time edits back.</string>
+    <string name="v310_gcal_connect_btn">Connect Google Calendar</string>
+    <string name="v310_gcal_disconnect_btn">Disconnect</string>
+    <string name="v310_gcal_sync_now_btn">Sync Calendar Now</string>
+    <string name="v310_gcal_status_connected">Connected (%1$s) · Calendar: Thingsbook</string>
+    <string name="v310_gcal_status_disconnected">Not connected</string>
+    <string name="v310_gcal_connected_toast">Google Calendar connected — &quot;Thingsbook&quot; calendar is ready</string>
+    <string name="v310_gcal_disconnected_toast">Google Calendar disconnected</string>
+    <string name="v310_gcal_synced_toast">Thingsbook calendar synced (%1$d pushed, %2$d updated from calendar)</string>
+    <string name="v310_gcal_opt_timeblocks">Publish timeblocked tasks</string>
+    <string name="v310_gcal_opt_allday">Publish all-day &amp; multi-day scheduled tasks</string>
+    <string name="v310_gcal_opt_deadlines">Publish unscheduled deadlines &amp; milestones</string>
+    <string name="v310_gcal_opt_twoway">2-way sync (moving events in Google Calendar updates Thingsbook)</string>
+    <string name="v310_gcal_completed_label">When a task is completed</string>
+    <string name="v310_gcal_completed_remove">Remove from calendar</string>
+    <string name="v310_gcal_completed_mark">Keep with ✓ checkmark</string>
 </resources>

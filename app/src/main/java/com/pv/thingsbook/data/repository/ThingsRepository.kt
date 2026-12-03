@@ -35,6 +35,7 @@ import com.pv.thingsbook.data.local.entity.TaskEntity
 import com.pv.thingsbook.data.local.entity.TaskTagCrossRef
 import com.pv.thingsbook.data.local.entity.TaskWithDetails
 import com.pv.thingsbook.data.notifications.ReminderScheduler
+import com.pv.thingsbook.data.remote.GoogleCalendarTaskPullUpdate
 import com.pv.thingsbook.domain.model.Area
 import com.pv.thingsbook.domain.model.ChecklistItem
 import com.pv.thingsbook.domain.model.EffortLevel
@@ -1306,6 +1307,32 @@ class ThingsRepository @Inject constructor(
             )
         )
         syncRepository.triggerBackgroundSync()
+    }
+
+    suspend fun applyGoogleCalendarPulledUpdates(updates: List<GoogleCalendarTaskPullUpdate>) {
+        if (updates.isEmpty()) return
+        var anyMutated = false
+        database.withTransaction {
+            for (pull in updates) {
+                val existing = database.taskDao().getById(pull.taskId) ?: continue
+                if (existing.isDeleted || existing.status != TaskStatus.OPEN) continue
+                database.taskDao().upsert(
+                    existing.copy(
+                        scheduleState = pull.nextScheduleState,
+                        whenDate = pull.nextWhenMillis,
+                        deadline = pull.nextDeadlineMillis,
+                        scheduledStartMinutes = pull.nextScheduledStartMinutes,
+                        durationMinutes = pull.nextDurationMinutes,
+                        updatedAt = maxOf(pull.appliedAtMillis, existing.updatedAt + 1L),
+                        isDirty = true
+                    )
+                )
+                anyMutated = true
+            }
+        }
+        if (anyMutated) {
+            syncRepository.triggerBackgroundSync()
+        }
     }
 
     suspend fun updateTaskReminder(taskId: String, newReminderTime: Long?) {

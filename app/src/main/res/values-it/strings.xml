@@ -734,4 +734,21 @@
     <string name="v391_when_deadline_mode_desc">Scegli come si adatta la scadenza quando sposti la data «Quando».</string>
     <string name="v391_when_deadline_clamp">Sposta solo se superata</string>
     <string name="v391_when_deadline_preserve_span">Mantieni durata (trasla)</string>
+    <string name="v310_gcal_title">Google Calendar Thingsbook (sync bidirezionale)</string>
+    <string name="v310_gcal_desc">Pubblica attività e blocchi orari in un calendario dedicato «Thingsbook» su Google Calendar e sincronizza le modifiche.</string>
+    <string name="v310_gcal_connect_btn">Connetti Google Calendar</string>
+    <string name="v310_gcal_disconnect_btn">Disconnetti</string>
+    <string name="v310_gcal_sync_now_btn">Sincronizza calendario</string>
+    <string name="v310_gcal_status_connected">Connesso (%1$s) · Calendario: Thingsbook</string>
+    <string name="v310_gcal_status_disconnected">Non connesso</string>
+    <string name="v310_gcal_connected_toast">Google Calendar connesso — il calendario «Thingsbook» è pronto</string>
+    <string name="v310_gcal_disconnected_toast">Google Calendar disconnesso</string>
+    <string name="v310_gcal_synced_toast">Calendario Thingsbook sincronizzato (%1$d inviate, %2$d aggiornate)</string>
+    <string name="v310_gcal_opt_timeblocks">Pubblica attività con orario</string>
+    <string name="v310_gcal_opt_allday">Pubblica attività pianificate tutto il giorno / più giorni</string>
+    <string name="v310_gcal_opt_deadlines">Pubblica scadenze e traguardi non pianificati</string>
+    <string name="v310_gcal_opt_twoway">Sync bidirezionale (spostare in Google Calendar aggiorna Thingsbook)</string>
+    <string name="v310_gcal_completed_label">Quando un’attività è completata</string>
+    <string name="v310_gcal_completed_remove">Rimuovi dal calendario</string>
+    <string name="v310_gcal_completed_mark">Mantieni con ✓</string>
 </resources>

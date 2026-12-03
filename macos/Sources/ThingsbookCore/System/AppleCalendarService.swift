@@ -33,6 +33,7 @@ public final class AppleCalendarService: @unchecked Sendable {
     public func listCalendars() -> [MacCalendarInfo] {
         guard authorizationGranted else { return [] }
         let ekCals = eventStore.calendars(for: .event)
+            .filter { !GoogleCalendarService.isManagedThingsbookCalendarTitle($0.title) }
         let defaultId = eventStore.defaultCalendarForNewEvents?.calendarIdentifier
         return ekCals.map { cal in
             MacCalendarInfo(
@@ -56,6 +57,7 @@ public final class AppleCalendarService: @unchecked Sendable {
     ) -> [CalendarEventItem] {
         guard authorizationGranted else { return [] }
         let allCals = eventStore.calendars(for: .event)
+            .filter { !GoogleCalendarService.isManagedThingsbookCalendarTitle($0.title) }
         let targetCals: [EKCalendar]
         if selectedCalendarIds.isEmpty {
             targetCals = allCals

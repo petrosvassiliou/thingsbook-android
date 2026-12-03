@@ -2847,4 +2847,89 @@ public actor FirebaseCloudSyncService {
             // Non-fatal
         }
     }
+
+    // MARK: - Google Calendar Cross-Device Integration Config Sync (/users/{uid}/integrations/google_calendar)
+
+    public func fetchGoogleCalendarCloudEnvelope(localOnlyMode: Bool = false) async -> GoogleCalendarConfigEnvelope? {
+        guard !localOnlyMode, let current = authSession else { return nil }
+        do {
+            let validToken = try await validIdToken()
+            let config = FirebaseConfig.loadActive()
+            guard let url = URL(string: "https://firestore.googleapis.com/v1/projects/\(config.projectId)/databases/(default)/documents/users/\(current.uid)/integrations/google_calendar") else {
+                return nil
+            }
+            var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8.0)
+            req.httpMethod = "GET"
+            req.setValue("Bearer \(validToken)", forHTTPHeaderField: "Authorization")
+
+            let (data, res) = try await session.data(for: req)
+            guard let http = res as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                  let doc = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let fields = doc["fields"] as? [String: [String: Any]] else {
+                return nil
+            }
+            var unwrapped: [String: Any] = [:]
+            for (k, v) in fields {
+                if let val = Self.unwrapFirestoreValue(v) {
+                    unwrapped[k] = val
+                }
+            }
+            let rawCompleted = (unwrapped["completedTaskAction"] as? String) ?? GoogleCalendarCompletedAction.remove.rawValue
+            return GoogleCalendarConfigEnvelope(
+                clientId: (unwrapped["clientId"] as? String) ?? "",
+                clientSecret: (unwrapped["clientSecret"] as? String) ?? "",
+                refreshToken: (unwrapped["refreshToken"] as? String) ?? "",
+                accountEmail: (unwrapped["accountEmail"] as? String) ?? "",
+                calendarId: (unwrapped["calendarId"] as? String) ?? "",
+                calendarSummary: (unwrapped["calendarSummary"] as? String) ?? GoogleCalendarService.managedCalendarName,
+                syncEnabled: unwrapped["syncEnabled"] != nil ? Self.asBool(unwrapped["syncEnabled"]) : true,
+                syncTimeblockedTasks: unwrapped["syncTimeblockedTasks"] != nil ? Self.asBool(unwrapped["syncTimeblockedTasks"]) : true,
+                syncAllDayScheduledTasks: unwrapped["syncAllDayScheduledTasks"] != nil ? Self.asBool(unwrapped["syncAllDayScheduledTasks"]) : true,
+                syncUnscheduledDeadlines: unwrapped["syncUnscheduledDeadlines"] != nil ? Self.asBool(unwrapped["syncUnscheduledDeadlines"]) : true,
+                twoWaySyncEnabled: unwrapped["twoWaySyncEnabled"] != nil ? Self.asBool(unwrapped["twoWaySyncEnabled"]) : true,
+                completedTaskAction: GoogleCalendarCompletedAction(rawValue: rawCompleted) ?? .remove,
+                lastSyncedAt: Self.asInt64(unwrapped["lastSyncedAt"]) ?? 0,
+                updatedAt: Self.asInt64(unwrapped["updatedAt"]) ?? 0
+            )
+        } catch {
+            return nil
+        }
+    }
+
+    public func saveGoogleCalendarCloudEnvelope(_ envelope: GoogleCalendarConfigEnvelope, localOnlyMode: Bool = false) async {
+        guard !localOnlyMode, let current = authSession else { return }
+        do {
+            let validToken = try await validIdToken()
+            let config = FirebaseConfig.loadActive()
+            guard let url = URL(string: "https://firestore.googleapis.com/v1/projects/\(config.projectId)/databases/(default)/documents/users/\(current.uid)/integrations/google_calendar") else {
+                return
+            }
+            let body: [String: Any] = [
+                "fields": [
+                    "clientId": Self.fsString(envelope.clientId),
+                    "clientSecret": Self.fsString(envelope.clientSecret),
+                    "refreshToken": Self.fsString(envelope.refreshToken),
+                    "accountEmail": Self.fsString(envelope.accountEmail),
+                    "calendarId": Self.fsString(envelope.calendarId),
+                    "calendarSummary": Self.fsString(envelope.calendarSummary),
+                    "syncEnabled": Self.fsBool(envelope.syncEnabled),
+                    "syncTimeblockedTasks": Self.fsBool(envelope.syncTimeblockedTasks),
+                    "syncAllDayScheduledTasks": Self.fsBool(envelope.syncAllDayScheduledTasks),
+                    "syncUnscheduledDeadlines": Self.fsBool(envelope.syncUnscheduledDeadlines),
+                    "twoWaySyncEnabled": Self.fsBool(envelope.twoWaySyncEnabled),
+                    "completedTaskAction": Self.fsString(envelope.completedTaskAction.rawValue),
+                    "lastSyncedAt": Self.fsInt(envelope.lastSyncedAt),
+                    "updatedAt": Self.fsInt(envelope.updatedAt)
+                ]
+            ]
+            var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8.0)
+            req.httpMethod = "PATCH"
+            req.setValue("Bearer \(validToken)", forHTTPHeaderField: "Authorization")
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try JSONSerialization.data(withJSONObject: body)
+            _ = try? await session.data(for: req)
+        } catch {
+            // Non-fatal
+        }
+    }
 }

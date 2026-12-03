@@ -15,6 +15,9 @@ import androidx.room.withTransaction
 import com.pv.thingsbook.data.local.ThingsDatabase
 import com.pv.thingsbook.data.local.entity.TaskEntity
 import com.pv.thingsbook.data.notifications.ReminderScheduler
+import com.pv.thingsbook.data.remote.GoogleCalendarCompletedAction
+import com.pv.thingsbook.data.remote.GoogleCalendarConfigEnvelope
+import com.pv.thingsbook.data.remote.GoogleCalendarService
 import com.pv.thingsbook.data.remote.GoogleTasksConfigEnvelope
 import com.pv.thingsbook.data.remote.GoogleTasksPostImportAction
 import com.pv.thingsbook.data.remote.dto.AreaFirestoreDto
@@ -2862,6 +2865,91 @@ class SyncRepository @Inject constructor(
                     .document(uid)
                     .collection("integrations")
                     .document("google_tasks")
+                    .set(payload)
+                    .await()
+            }
+        }
+    }
+
+    suspend fun fetchGoogleCalendarCloudEnvelope(): GoogleCalendarConfigEnvelope? {
+        if (isLocalOnlyDbModeEnabled()) return null
+        val uid = runCatching { firebaseAuth.currentUser?.uid }.getOrNull()?.takeIf { it.isNotBlank() }
+            ?: runCatching {
+                context.syncDataStore.data.catch { emit(emptyPreferences()) }.first()[KEY_ACTIVE_USER_ID]
+            }.getOrNull()?.takeIf { it.isNotBlank() }
+            ?: return null
+        return runCatchingCancellable {
+            val snap = withTimeoutOrNull(8_000L) {
+                firestore.collection("users")
+                    .document(uid)
+                    .collection("integrations")
+                    .document("google_calendar")
+                    .get()
+                    .await()
+            } ?: return@runCatchingCancellable null
+            if (!snap.exists()) return@runCatchingCancellable null
+            val data = snap.data ?: return@runCatchingCancellable null
+            val updatedAtVal = when (val u = data["updatedAt"]) {
+                is Number -> u.toLong()
+                is String -> u.toLongOrNull() ?: 0L
+                else -> 0L
+            }
+            val lastSyncedVal = when (val s = data["lastSyncedAt"]) {
+                is Number -> s.toLong()
+                is String -> s.toLongOrNull() ?: 0L
+                else -> 0L
+            }
+            GoogleCalendarConfigEnvelope(
+                clientId = (data["clientId"] as? String).orEmpty(),
+                clientSecret = (data["clientSecret"] as? String).orEmpty(),
+                refreshToken = (data["refreshToken"] as? String).orEmpty(),
+                accountEmail = (data["accountEmail"] as? String).orEmpty(),
+                calendarId = (data["calendarId"] as? String).orEmpty(),
+                calendarSummary = (data["calendarSummary"] as? String)?.ifBlank {
+                    GoogleCalendarService.MANAGED_CALENDAR_NAME
+                } ?: GoogleCalendarService.MANAGED_CALENDAR_NAME,
+                syncEnabled = (data["syncEnabled"] as? Boolean) ?: true,
+                syncTimeblockedTasks = (data["syncTimeblockedTasks"] as? Boolean) ?: true,
+                syncAllDayScheduledTasks = (data["syncAllDayScheduledTasks"] as? Boolean) ?: true,
+                syncUnscheduledDeadlines = (data["syncUnscheduledDeadlines"] as? Boolean) ?: true,
+                twoWaySyncEnabled = (data["twoWaySyncEnabled"] as? Boolean) ?: true,
+                completedTaskAction = GoogleCalendarCompletedAction.fromWire(data["completedTaskAction"] as? String),
+                lastSyncedAt = lastSyncedVal,
+                updatedAt = updatedAtVal
+            ).normalized()
+        }.getOrNull()
+    }
+
+    suspend fun saveGoogleCalendarCloudEnvelope(envelope: GoogleCalendarConfigEnvelope) {
+        if (isLocalOnlyDbModeEnabled()) return
+        val uid = runCatching { firebaseAuth.currentUser?.uid }.getOrNull()?.takeIf { it.isNotBlank() }
+            ?: runCatching {
+                context.syncDataStore.data.catch { emit(emptyPreferences()) }.first()[KEY_ACTIVE_USER_ID]
+            }.getOrNull()?.takeIf { it.isNotBlank() }
+            ?: return
+        val clean = envelope.normalized()
+        runCatchingCancellable {
+            val payload = mapOf(
+                "clientId" to clean.clientId,
+                "clientSecret" to clean.clientSecret,
+                "refreshToken" to clean.refreshToken,
+                "accountEmail" to clean.accountEmail,
+                "calendarId" to clean.calendarId,
+                "calendarSummary" to clean.calendarSummary,
+                "syncEnabled" to clean.syncEnabled,
+                "syncTimeblockedTasks" to clean.syncTimeblockedTasks,
+                "syncAllDayScheduledTasks" to clean.syncAllDayScheduledTasks,
+                "syncUnscheduledDeadlines" to clean.syncUnscheduledDeadlines,
+                "twoWaySyncEnabled" to clean.twoWaySyncEnabled,
+                "completedTaskAction" to clean.completedTaskAction.wireValue,
+                "lastSyncedAt" to clean.lastSyncedAt,
+                "updatedAt" to clean.updatedAt
+            )
+            withTimeoutOrNull(8_000L) {
+                firestore.collection("users")
+                    .document(uid)
+                    .collection("integrations")
+                    .document("google_calendar")
                     .set(payload)
                     .await()
             }

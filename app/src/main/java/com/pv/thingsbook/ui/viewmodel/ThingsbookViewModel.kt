@@ -30,6 +30,9 @@ import com.pv.thingsbook.data.notifications.DailyDigestConfig
 import com.pv.thingsbook.data.notifications.FocusNotificationActionBus
 import com.pv.thingsbook.data.notifications.FocusNotificationCommand
 import com.pv.thingsbook.data.notifications.ReminderScheduler
+import com.pv.thingsbook.data.remote.GoogleCalendarCompletedAction
+import com.pv.thingsbook.data.remote.GoogleCalendarConfigEnvelope
+import com.pv.thingsbook.data.remote.GoogleCalendarService
 import com.pv.thingsbook.data.remote.GoogleTaskCandidate
 import com.pv.thingsbook.data.remote.GoogleTaskListInfo
 import com.pv.thingsbook.data.remote.GoogleTasksConfigEnvelope
@@ -176,7 +179,8 @@ class ThingsbookViewModel @Inject constructor(
     private val reminderScheduler: ReminderScheduler,
     private val appUpdateManager: AppUpdateManager,
     private val deviceCalendarRepository: DeviceCalendarRepository,
-    private val googleTasksService: GoogleTasksService
+    private val googleTasksService: GoogleTasksService,
+    private val googleCalendarService: GoogleCalendarService
 ) : ViewModel() {
 
     private val _appLanguageTag = MutableStateFlow(
@@ -5695,6 +5699,195 @@ class ThingsbookViewModel @Inject constructor(
 
     // endregion
 
+    // region Google Calendar 2-Way Sync ("Thingsbook" Secondary Calendar)
+
+    private val _googleCalendarConfig = MutableStateFlow(googleCalendarService.loadLocalConfig())
+    val googleCalendarConfig: StateFlow<GoogleCalendarConfigEnvelope> = _googleCalendarConfig.asStateFlow()
+
+    private val _isGoogleCalendarSyncing = MutableStateFlow(false)
+    val isGoogleCalendarSyncing: StateFlow<Boolean> = _isGoogleCalendarSyncing.asStateFlow()
+
+    private val _googleCalendarError = MutableStateFlow<String?>(null)
+    val googleCalendarError: StateFlow<String?> = _googleCalendarError.asStateFlow()
+
+    private var googleCalendarDebounceJob: Job? = null
+    @Volatile
+    private var isApplyingGoogleCalendarPull: Boolean = false
+
+    fun connectGoogleCalendar(clientId: String = "", clientSecret: String = "") {
+        val cleanId = clientId.trim().ifEmpty { GoogleTasksService.BUILT_IN_CLIENT_ID }
+        val cleanSecret = clientSecret.trim()
+        if (_isGoogleCalendarSyncing.value) return
+        _isGoogleCalendarSyncing.value = true
+        _googleCalendarError.value = null
+
+        safeVmScope.launch {
+            runCatchingCancellable {
+                val auth = googleCalendarService.authorizeInteractively(cleanId, cleanSecret)
+                val interim = _googleCalendarConfig.value.copy(
+                    clientId = cleanId,
+                    clientSecret = cleanSecret,
+                    refreshToken = auth.refreshToken,
+                    accountEmail = auth.email,
+                    syncEnabled = true,
+                    updatedAt = System.currentTimeMillis()
+                ).normalized()
+                val ensuredCalId = googleCalendarService.ensureThingsbookCalendar(interim)
+                interim.copy(
+                    calendarId = ensuredCalId,
+                    calendarSummary = GoogleCalendarService.MANAGED_CALENDAR_NAME,
+                    updatedAt = System.currentTimeMillis()
+                ).normalized()
+            }.onSuccess { next ->
+                _googleCalendarConfig.value = next
+                googleCalendarService.saveLocalConfig(next)
+                syncRepository.saveGoogleCalendarCloudEnvelope(next)
+                _isGoogleCalendarSyncing.value = false
+                showUiMessage(getLocalizedString(R.string.v310_gcal_connected_toast))
+                syncGoogleCalendarNow(silent = true)
+            }.onFailure { err ->
+                _isGoogleCalendarSyncing.value = false
+                val msg = err.localizedMessage ?: err.message ?: "Google Calendar error"
+                _googleCalendarError.value = msg
+                showUiMessage(msg)
+            }
+        }
+    }
+
+    fun disconnectGoogleCalendar() {
+        googleCalendarDebounceJob?.cancel()
+        val cleared = _googleCalendarConfig.value.copy(
+            refreshToken = "",
+            accountEmail = "",
+            updatedAt = System.currentTimeMillis()
+        ).normalized()
+        _googleCalendarConfig.value = cleared
+        _googleCalendarError.value = null
+        googleCalendarService.saveLocalConfig(cleared)
+        safeVmScope.launch {
+            googleCalendarService.invalidateAccessToken()
+            syncRepository.saveGoogleCalendarCloudEnvelope(cleared)
+        }
+        showUiMessage(getLocalizedString(R.string.v310_gcal_disconnected_toast))
+    }
+
+    fun updateGoogleCalendarSettings(
+        syncEnabled: Boolean? = null,
+        syncTimeblockedTasks: Boolean? = null,
+        syncAllDayScheduledTasks: Boolean? = null,
+        syncUnscheduledDeadlines: Boolean? = null,
+        twoWaySyncEnabled: Boolean? = null,
+        completedTaskAction: GoogleCalendarCompletedAction? = null
+    ) {
+        val current = _googleCalendarConfig.value
+        val next = current.copy(
+            syncEnabled = syncEnabled ?: current.syncEnabled,
+            syncTimeblockedTasks = syncTimeblockedTasks ?: current.syncTimeblockedTasks,
+            syncAllDayScheduledTasks = syncAllDayScheduledTasks ?: current.syncAllDayScheduledTasks,
+            syncUnscheduledDeadlines = syncUnscheduledDeadlines ?: current.syncUnscheduledDeadlines,
+            twoWaySyncEnabled = twoWaySyncEnabled ?: current.twoWaySyncEnabled,
+            completedTaskAction = completedTaskAction ?: current.completedTaskAction,
+            updatedAt = System.currentTimeMillis()
+        ).normalized()
+        _googleCalendarConfig.value = next
+        googleCalendarService.saveLocalConfig(next)
+        safeVmScope.launch {
+            syncRepository.saveGoogleCalendarCloudEnvelope(next)
+        }
+        if (next.isConnected && next.syncEnabled) {
+            scheduleGoogleCalendarSyncDebounced()
+        }
+    }
+
+    fun scheduleGoogleCalendarSyncDebounced() {
+        val cfg = _googleCalendarConfig.value
+        if (!cfg.isConnected || !cfg.syncEnabled || isApplyingGoogleCalendarPull) return
+        googleCalendarDebounceJob?.cancel()
+        googleCalendarDebounceJob = safeVmScope.launch {
+            delay(2_500L)
+            syncGoogleCalendarNow(silent = true)
+        }
+    }
+
+    fun syncGoogleCalendarNow(silent: Boolean = false) {
+        if (_isGoogleCalendarSyncing.value) return
+        safeVmScope.launch {
+            if (!silent) {
+                _isGoogleCalendarSyncing.value = true
+                _googleCalendarError.value = null
+            }
+            val remoteEnv = syncRepository.fetchGoogleCalendarCloudEnvelope()
+            if (remoteEnv != null) {
+                val merged = _googleCalendarConfig.value.mergedWith(remoteEnv)
+                if (merged != _googleCalendarConfig.value) {
+                    _googleCalendarConfig.value = merged
+                    googleCalendarService.saveLocalConfig(merged)
+                }
+            }
+
+            val cfg = _googleCalendarConfig.value
+            if (!cfg.isConnected || !cfg.syncEnabled) {
+                _isGoogleCalendarSyncing.value = false
+                return@launch
+            }
+
+            _isGoogleCalendarSyncing.value = true
+            val candidateTasks = allOpenTasks.value + logbookTasks.value.take(200)
+            val endMode = WhenEndDateMode.fromRaw(_whenEndDateMode.value)
+
+            runCatchingCancellable {
+                googleCalendarService.syncTwoWay(
+                    tasks = candidateTasks,
+                    config = cfg,
+                    whenEndDateMode = endMode
+                )
+            }.onSuccess { summary ->
+                if (summary.pulledUpdates.isNotEmpty()) {
+                    isApplyingGoogleCalendarPull = true
+                    try {
+                        repository.applyGoogleCalendarPulledUpdates(summary.pulledUpdates)
+                        repository.rescheduleAllOpenTaskReminders()
+                    } finally {
+                        isApplyingGoogleCalendarPull = false
+                    }
+                }
+                val nowMs = System.currentTimeMillis()
+                val cur = _googleCalendarConfig.value
+                val calChanged = cur.calendarId != summary.calendarId
+                val nextCfg = cur.copy(
+                    calendarId = summary.calendarId,
+                    lastSyncedAt = nowMs,
+                    updatedAt = if (calChanged) nowMs else cur.updatedAt
+                ).normalized()
+                _googleCalendarConfig.value = nextCfg
+                googleCalendarService.saveLocalConfig(nextCfg)
+                if (calChanged) {
+                    syncRepository.saveGoogleCalendarCloudEnvelope(nextCfg)
+                }
+                _googleCalendarError.value = null
+                _isGoogleCalendarSyncing.value = false
+                if (!silent) {
+                    showUiMessage(
+                        getLocalizedString(
+                            R.string.v310_gcal_synced_toast,
+                            summary.pushedCount,
+                            summary.pulledUpdates.size
+                        )
+                    )
+                }
+            }.onFailure { err ->
+                _isGoogleCalendarSyncing.value = false
+                if (!silent) {
+                    val msg = err.localizedMessage ?: err.message ?: "Google Calendar sync error"
+                    _googleCalendarError.value = msg
+                    showUiMessage(msg)
+                }
+            }
+        }
+    }
+
+    // endregion
+
     init {
         repository.whenEndDateMode = WhenEndDateMode.fromRaw(_whenEndDateMode.value)
         runCatching {
@@ -5723,6 +5916,22 @@ class ThingsbookViewModel @Inject constructor(
             if (_calendarEventsEnabled.value && deviceCalendarRepository.hasCalendarPermission()) {
                 refreshCalendarsAndEvents(selectDefaultIfFirstTime = false)
             }
+            syncGoogleCalendarNow(silent = true)
+        }
+        // Automatic debounced 2-way Google Calendar sync when open or completed tasks mutate
+        safeVmScope.launch {
+            var seeded = false
+            combine(
+                allOpenTasks.map { list -> list.fold(list.size.toLong()) { acc, t -> acc * 31L + t.updatedAt } },
+                logbookTasks.map { list -> list.take(50).fold(list.size.toLong()) { acc, t -> acc * 31L + t.updatedAt } }
+            ) { a, b -> a to b }
+                .collect {
+                    if (!seeded) {
+                        seeded = true
+                    } else if (!isApplyingGoogleCalendarPull) {
+                        scheduleGoogleCalendarSyncDebounced()
+                    }
+                }
         }
         // Automatic 00:00 Midnight Rollover Watcher while the app is running
         safeVmScope.launch {

@@ -139,7 +139,7 @@ struct IOSRootNavigationView: View {
 
             magicPlusFloatingButton(currentDestination: navPath.last)
                 .padding(.trailing, 20)
-                .padding(.bottom, 22)
+                .padding(.bottom, navPath.isEmpty ? 74 : 22)
         }
     }
 

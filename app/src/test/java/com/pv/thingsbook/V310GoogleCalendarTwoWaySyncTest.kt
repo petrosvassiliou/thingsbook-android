@@ -215,8 +215,8 @@ class V310GoogleCalendarTwoWaySyncTest {
                 assertTrue("Missing $key in $folder/strings.xml", xml.contains("""name="$key""""))
             }
         }
-        assertEquals("3.12.0", BuildConfig.VERSION_NAME)
-        assertEquals(149, BuildConfig.VERSION_CODE)
+        assertEquals("3.12.1", BuildConfig.VERSION_NAME)
+        assertEquals(150, BuildConfig.VERSION_CODE)
 
         // v3.10.2 Energy Efficiency Scheduling Policies
         assertEquals(

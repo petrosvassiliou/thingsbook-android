@@ -1,4 +1,5 @@
 .build-ios/
+.build-sim/
 dist/
 xcuserdata/
 *.xcworkspace/xcuserdata/

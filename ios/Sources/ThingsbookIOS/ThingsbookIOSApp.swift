@@ -23,9 +23,6 @@ struct ThingsbookIOSApp: App {
                 initialDestination: seed?.destination ?? .smartView(.today)
             )
         }
-        .commands {
-            IOSPadCommandMenus(store: primaryStore)
-        }
     }
 }
 
@@ -114,6 +111,7 @@ struct IOSWindowSceneShell: View {
                     .transition(.opacity)
             }
         }
+        .focusedSceneObject(store)
         .sheet(item: $store.previewingAttachment) { att in
             IOSAttachmentPreviewSheet(store: store, attachment: att)
         }
@@ -127,90 +125,134 @@ struct IOSWindowSceneShell: View {
 
 struct IOSPadCommandMenus: Commands {
     @ObservedObject var store: ThingsbookStore
+    @FocusedObject private var focusedStore: ThingsbookStore?
+
+    @MainActor
+    private var activeStore: ThingsbookStore {
+        focusedStore ?? store
+    }
 
     var body: some Commands {
-        CommandGroup(after: .newItem) {
-            Button(store.tr("entity_new_todo")) {
-                store.presentQuickEntryHUD()
+        CommandGroup(replacing: .newItem) {
+            Button(activeStore.tr("entity_new_todo")) {
+                guard !activeStore.isLocked else { return }
+                activeStore.presentQuickEntryHUD()
             }
             .keyboardShortcut("n", modifiers: [.command])
 
-            Button(store.tr("entity_new_project")) {
-                store.newProjectDefaultAreaId = nil
-                store.isNewProjectSheetPresented = true
+            Button(activeStore.tr("entity_new_project")) {
+                guard !activeStore.isLocked else { return }
+                activeStore.newProjectDefaultAreaId = nil
+                activeStore.isNewProjectSheetPresented = true
             }
             .keyboardShortcut("n", modifiers: [.command, .option])
 
-            Button(store.tr("macos_new_window")) {
-                store.openInNewWindow(store.selectedDestination)
+            Button(activeStore.tr("macos_new_window")) {
+                guard !activeStore.isLocked else { return }
+                activeStore.openInNewWindow(activeStore.selectedDestination)
             }
             .keyboardShortcut("n", modifiers: [.command, .shift])
         }
 
-        CommandMenu("Go") {
-            Button(store.tr("view_inbox")) { store.selectedDestination = .smartView(.inbox) }
-                .keyboardShortcut("1", modifiers: [.command])
-            Button(store.tr("view_today")) { store.selectedDestination = .smartView(.today) }
-                .keyboardShortcut("2", modifiers: [.command])
-            Button(store.tr("view_upcoming")) { store.selectedDestination = .smartView(.upcoming) }
-                .keyboardShortcut("3", modifiers: [.command])
-            Button(store.tr("view_anytime")) { store.selectedDestination = .smartView(.anytime) }
-                .keyboardShortcut("4", modifiers: [.command])
-            Button(store.tr("view_someday")) { store.selectedDestination = .smartView(.someday) }
-                .keyboardShortcut("5", modifiers: [.command])
-            Button(store.tr("view_logbook")) { store.selectedDestination = .smartView(.logbook) }
-                .keyboardShortcut("6", modifiers: [.command])
+        CommandGroup(replacing: .appSettings) {
+            Button(activeStore.tr("settings_title")) {
+                guard !activeStore.isLocked else { return }
+                activeStore.isSettingsPresented = true
+            }
+            .keyboardShortcut(",", modifiers: [.command])
+        }
+
+        CommandGroup(replacing: .undoRedo) {
+            Button(activeStore.tr("action_undo")) {
+                guard !activeStore.isLocked else { return }
+                activeStore.performUndo()
+            }
+            .keyboardShortcut("z", modifiers: [.command])
+            .disabled(activeStore.isLocked || activeStore.undoBanner == nil)
+        }
+
+        CommandMenu(activeStore.tr("macos_go_menu")) {
+            Button(activeStore.tr("view_inbox")) {
+                guard !activeStore.isLocked else { return }
+                activeStore.selectedDestination = .smartView(.inbox)
+            }
+            .keyboardShortcut("1", modifiers: [.command])
+
+            Button(activeStore.tr("view_today")) {
+                guard !activeStore.isLocked else { return }
+                activeStore.selectedDestination = .smartView(.today)
+            }
+            .keyboardShortcut("2", modifiers: [.command])
+
+            Button(activeStore.tr("view_upcoming")) {
+                guard !activeStore.isLocked else { return }
+                activeStore.selectedDestination = .smartView(.upcoming)
+            }
+            .keyboardShortcut("3", modifiers: [.command])
+
+            Button(activeStore.tr("view_anytime")) {
+                guard !activeStore.isLocked else { return }
+                activeStore.selectedDestination = .smartView(.anytime)
+            }
+            .keyboardShortcut("4", modifiers: [.command])
+
+            Button(activeStore.tr("view_someday")) {
+                guard !activeStore.isLocked else { return }
+                activeStore.selectedDestination = .smartView(.someday)
+            }
+            .keyboardShortcut("5", modifiers: [.command])
+
+            Button(activeStore.tr("view_logbook")) {
+                guard !activeStore.isLocked else { return }
+                activeStore.selectedDestination = .smartView(.logbook)
+            }
+            .keyboardShortcut("6", modifiers: [.command])
 
             Divider()
 
-            Button(store.tr("v30_inspector_toggle_tooltip")) {
-                store.toggleInspector()
+            Button(activeStore.tr("v30_inspector_toggle_tooltip")) {
+                guard !activeStore.isLocked else { return }
+                activeStore.toggleInspector()
             }
             .keyboardShortcut("i", modifiers: [.command, .option])
 
-            Button(store.tr("v2_weekly_review_title")) {
-                store.isWeeklyReviewPresented = true
+            Button(activeStore.tr("v2_weekly_review_title")) {
+                guard !activeStore.isLocked else { return }
+                activeStore.isWeeklyReviewPresented = true
             }
             .keyboardShortcut("r", modifiers: [.command, .shift])
 
-            Button(store.tr("gemini_hub_title")) {
-                store.isGeminiSheetPresented = true
+            Button(activeStore.tr("gemini_hub_title")) {
+                guard !activeStore.isLocked else { return }
+                activeStore.isGeminiSheetPresented = true
             }
             .keyboardShortcut("g", modifiers: [.command, .shift])
         }
 
-        CommandMenu(store.tr("entity_todos")) {
-            Button(store.tr("action_complete")) {
-                store.toggleSelectedTasksCompletion()
+        CommandMenu(activeStore.tr("entity_todos")) {
+            Button(activeStore.tr("action_complete")) {
+                guard !activeStore.isLocked else { return }
+                activeStore.toggleSelectedTasksCompletion()
             }
             .keyboardShortcut("k", modifiers: [.command])
 
-            Button(store.tr("view_today")) {
-                store.scheduleSelectedTasks(.today)
+            Button(activeStore.tr("view_today")) {
+                guard !activeStore.isLocked else { return }
+                activeStore.scheduleSelectedTasks(.today)
             }
             .keyboardShortcut("t", modifiers: [.command])
 
-            Button(store.tr("view_this_evening")) {
-                store.scheduleSelectedTasks(.thisEvening)
+            Button(activeStore.tr("view_this_evening")) {
+                guard !activeStore.isLocked else { return }
+                activeStore.scheduleSelectedTasks(.thisEvening)
             }
             .keyboardShortcut("e", modifiers: [.command])
 
-            Button(store.tr("action_duplicate_todo")) {
-                store.duplicateSelectedOrExpandedTask()
+            Button(activeStore.tr("action_duplicate_todo")) {
+                guard !activeStore.isLocked else { return }
+                activeStore.duplicateSelectedOrExpandedTask()
             }
             .keyboardShortcut("d", modifiers: [.command])
-
-            Button(store.tr("action_undo")) {
-                store.performUndo()
-            }
-            .keyboardShortcut("z", modifiers: [.command])
-
-            Divider()
-
-            Button(store.tr("settings_title")) {
-                store.isSettingsPresented = true
-            }
-            .keyboardShortcut(",", modifiers: [.command])
         }
     }
 }

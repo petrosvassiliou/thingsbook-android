@@ -788,7 +788,9 @@ public final class ThingsbookStore: ObservableObject {
         }
         #elseif canImport(UIKit)
         let badgeCount = Int(resolvedDockBadgeText ?? "0") ?? 0
-        UNUserNotificationCenter.current().setBadgeCount(badgeCount) { _ in }
+        DispatchQueue.global(qos: .utility).async {
+            UNUserNotificationCenter.current().setBadgeCount(badgeCount) { _ in }
+        }
         #endif
         MacSpotlightIndexService.shared.syncIndexDebounced(
             openTasks: allOpenTasks,
@@ -806,7 +808,9 @@ public final class ThingsbookStore: ObservableObject {
                 weekendWorkMinutes: preferences.weekendWorkMinutes
             )
         )
-        WidgetCenter.shared.reloadAllTimelines()
+        DispatchQueue.global(qos: .utility).async {
+            WidgetCenter.shared.reloadAllTimelines()
+        }
     }
 
     public func navigateToSpotlightTarget(_ target: MacSpotlightIdentifierTarget) {

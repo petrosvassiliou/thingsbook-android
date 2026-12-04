@@ -410,9 +410,9 @@ final class ThingsbookCoreTests: XCTestCase {
     // MARK: - 7. v2.0.0-beta.11 AppUpdateService Beta Channel, Stable Isolation & Version Bump
 
     func testAppUpdateServiceSemanticVersioningAndBetaIsolationV181() {
-        XCTAssertEqual(AppUpdateService.currentVersion, "3.12.0")
-        XCTAssertEqual(AppUpdateService.displayVersion, "3.12.0")
-        XCTAssertEqual(AppUpdateService.currentBuildNumber, 149)
+        XCTAssertEqual(AppUpdateService.currentVersion, "3.12.1")
+        XCTAssertEqual(AppUpdateService.displayVersion, "3.12.1")
+        XCTAssertEqual(AppUpdateService.currentBuildNumber, 150)
         XCTAssertFalse(AppUpdateService.currentVersionIsPrerelease)
         XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.12.0", current: "3.11.0"))
         XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.11.0", current: "3.10.2"))

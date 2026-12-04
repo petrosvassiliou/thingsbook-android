@@ -13,6 +13,8 @@ public final class NotificationReminderService: NSObject, UNUserNotificationCent
 
     public var onActionReceived: (@Sendable (_ taskId: String, _ actionIdentifier: String) -> Void)?
 
+    private let xpcQueue = DispatchQueue(label: "com.thingsbook.notifications.xpc", qos: .utility)
+
     private var isAppBundleAvailable: Bool {
         Bundle.main.bundleIdentifier != nil && Bundle.main.bundlePath.hasSuffix(".app")
     }
@@ -23,33 +25,40 @@ public final class NotificationReminderService: NSObject, UNUserNotificationCent
 
     public func configureCategories(lang: AppLanguage) {
         guard isAppBundleAvailable else { return }
-        let center = UNUserNotificationCenter.current()
-        center.delegate = self
-
         let strings = ThingsStrings.shared
-        let completeAction = UNNotificationAction(
-            identifier: NotificationActionIdentifier.complete,
-            title: strings.text("action_complete", lang: lang),
-            options: []
-        )
-        let snoozeAction = UNNotificationAction(
-            identifier: NotificationActionIdentifier.snoozeOneHour,
-            title: strings.text("notification_snooze_1h", lang: lang),
-            options: []
-        )
-        let tomorrowAction = UNNotificationAction(
-            identifier: NotificationActionIdentifier.moveToTomorrow,
-            title: strings.text("date_tomorrow", lang: lang),
-            options: []
-        )
+        let completeTitle = strings.text("action_complete", lang: lang)
+        let snoozeTitle = strings.text("notification_snooze_1h", lang: lang)
+        let tomorrowTitle = strings.text("date_tomorrow", lang: lang)
 
-        let category = UNNotificationCategory(
-            identifier: NotificationActionIdentifier.categoryTaskReminder,
-            actions: [completeAction, snoozeAction, tomorrowAction],
-            intentIdentifiers: [],
-            options: []
-        )
-        center.setNotificationCategories([category])
+        xpcQueue.async { [weak self] in
+            guard let self else { return }
+            let center = UNUserNotificationCenter.current()
+            center.delegate = self
+
+            let completeAction = UNNotificationAction(
+                identifier: NotificationActionIdentifier.complete,
+                title: completeTitle,
+                options: []
+            )
+            let snoozeAction = UNNotificationAction(
+                identifier: NotificationActionIdentifier.snoozeOneHour,
+                title: snoozeTitle,
+                options: []
+            )
+            let tomorrowAction = UNNotificationAction(
+                identifier: NotificationActionIdentifier.moveToTomorrow,
+                title: tomorrowTitle,
+                options: []
+            )
+
+            let category = UNNotificationCategory(
+                identifier: NotificationActionIdentifier.categoryTaskReminder,
+                actions: [completeAction, snoozeAction, tomorrowAction],
+                intentIdentifiers: [],
+                options: []
+            )
+            center.setNotificationCategories([category])
+        }
     }
 
     public func requestPermissionIfNeeded() async -> Bool {
@@ -68,36 +77,48 @@ public final class NotificationReminderService: NSObject, UNUserNotificationCent
 
     public func cancelTaskReminders(taskIds: [String]) {
         guard isAppBundleAvailable, !taskIds.isEmpty else { return }
-        let center = UNUserNotificationCenter.current()
         let ids = taskIds.map { "tb_rem_\($0)" }
-        center.removePendingNotificationRequests(withIdentifiers: ids)
-        center.removeDeliveredNotifications(withIdentifiers: ids)
+        xpcQueue.async {
+            let center = UNUserNotificationCenter.current()
+            center.removePendingNotificationRequests(withIdentifiers: ids)
+            center.removeDeliveredNotifications(withIdentifiers: ids)
+        }
     }
 
     public func syncAllTaskReminders(openTasks: [TaskItem], lang: AppLanguage) {
         guard isAppBundleAvailable else { return }
-        let center = UNUserNotificationCenter.current()
-        let validIds = Set(
-            openTasks
-                .filter { $0.status == .open && !$0.isDeleted && $0.reminderTime != nil }
-                .map { "tb_rem_\($0.id)" }
-        )
-        center.getPendingNotificationRequests { requests in
-            let staleIds = requests
-                .map(\.identifier)
-                .filter { $0.hasPrefix("tb_rem_") && !validIds.contains($0) }
-            if !staleIds.isEmpty {
-                center.removePendingNotificationRequests(withIdentifiers: staleIds)
+        xpcQueue.async { [weak self] in
+            guard let self else { return }
+            let center = UNUserNotificationCenter.current()
+            let validIds = Set(
+                openTasks
+                    .filter { $0.status == .open && !$0.isDeleted && $0.reminderTime != nil }
+                    .map { "tb_rem_\($0.id)" }
+            )
+            center.getPendingNotificationRequests { requests in
+                let staleIds = requests
+                    .map(\.identifier)
+                    .filter { $0.hasPrefix("tb_rem_") && !validIds.contains($0) }
+                if !staleIds.isEmpty {
+                    center.removePendingNotificationRequests(withIdentifiers: staleIds)
+                }
             }
-        }
-        for task in openTasks where task.status == .open && !task.isDeleted && task.reminderTime != nil {
-            syncTaskReminder(task, lang: lang)
+            for task in openTasks where task.status == .open && !task.isDeleted && task.reminderTime != nil {
+                self.enqueueTaskReminderOnQueue(task, lang: lang, center: center)
+            }
         }
     }
 
     public func syncTaskReminder(_ task: TaskItem, lang: AppLanguage) {
         guard isAppBundleAvailable else { return }
-        let center = UNUserNotificationCenter.current()
+        xpcQueue.async { [weak self] in
+            guard let self else { return }
+            let center = UNUserNotificationCenter.current()
+            self.enqueueTaskReminderOnQueue(task, lang: lang, center: center)
+        }
+    }
+
+    private func enqueueTaskReminderOnQueue(_ task: TaskItem, lang: AppLanguage, center: UNUserNotificationCenter) {
         let reqId = "tb_rem_\(task.id)"
         center.removePendingNotificationRequests(withIdentifiers: [reqId])
 
@@ -130,27 +151,29 @@ public final class NotificationReminderService: NSObject, UNUserNotificationCent
 
     public func syncDailyDigest(preferences: AppPreferences, todayTaskCount: Int) {
         guard isAppBundleAvailable else { return }
-        let center = UNUserNotificationCenter.current()
-        let digestId = "tb_daily_digest"
-        center.removePendingNotificationRequests(withIdentifiers: [digestId])
+        xpcQueue.async {
+            let center = UNUserNotificationCenter.current()
+            let digestId = "tb_daily_digest"
+            center.removePendingNotificationRequests(withIdentifiers: [digestId])
 
-        guard preferences.dailyDigestEnabled else { return }
+            guard preferences.dailyDigestEnabled else { return }
 
-        let content = UNMutableNotificationContent()
-        content.title = ThingsStrings.shared.text("notifications_daily_digest_channel", lang: preferences.language)
-        if todayTaskCount > 0 {
-            content.body = ThingsStrings.shared.format("notifications_daily_digest_header", lang: preferences.language, todayTaskCount)
-        } else {
-            content.body = ThingsStrings.shared.text("notifications_daily_digest_empty", lang: preferences.language)
+            let content = UNMutableNotificationContent()
+            content.title = ThingsStrings.shared.text("notifications_daily_digest_channel", lang: preferences.language)
+            if todayTaskCount > 0 {
+                content.body = ThingsStrings.shared.format("notifications_daily_digest_header", lang: preferences.language, todayTaskCount)
+            } else {
+                content.body = ThingsStrings.shared.text("notifications_daily_digest_empty", lang: preferences.language)
+            }
+            content.sound = .default
+
+            var comps = DateComponents()
+            comps.hour = min(23, max(0, preferences.dailyDigestHour))
+            comps.minute = min(59, max(0, preferences.dailyDigestMinute))
+            let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: true)
+            let req = UNNotificationRequest(identifier: digestId, content: content, trigger: trigger)
+            center.add(req)
         }
-        content.sound = .default
-
-        var comps = DateComponents()
-        comps.hour = min(23, max(0, preferences.dailyDigestHour))
-        comps.minute = min(59, max(0, preferences.dailyDigestMinute))
-        let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: true)
-        let req = UNNotificationRequest(identifier: digestId, content: content, trigger: trigger)
-        center.add(req)
     }
 
     public func postFocusTimerCompleted(taskTitle: String, lang: AppLanguage) {

@@ -79,7 +79,8 @@ struct IOSWorkspaceInspectorView: View {
             }
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.top, 13)
+        .padding(.bottom, 11)
         .background(Color(uiColor: .secondarySystemGroupedBackground))
     }
 

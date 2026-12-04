@@ -108,17 +108,14 @@ struct IOSTaskRowView: View {
                 var copy = task
                 let tmr = Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: Date())) ?? Date()
                 let tmrMs = DateEpochConverter.startOfDayMillis(for: tmr)
-                let resolved = WhenScheduleResolver.resolve(
-                    previousScheduleState: copy.scheduleState,
-                    previousWhenMillis: copy.whenDate,
-                    previousDeadlineMillis: copy.deadline,
-                    newScheduleState: .upcoming,
+                copy.deadline = WhenScheduleResolver.reconcileDeadlineOnWhenChange(
+                    oldWhenMillis: copy.whenDate,
+                    oldDeadlineMillis: copy.deadline,
                     newWhenMillis: tmrMs,
                     mode: WhenEndDateMode.normalized(store.preferences.whenEndDateMode)
                 )
                 copy.scheduleState = .upcoming
-                copy.whenDate = resolved.whenMillis
-                copy.deadline = resolved.deadlineMillis
+                copy.whenDate = tmrMs
                 store.updateTask(copy)
             }
             Button(store.tr("view_anytime")) {

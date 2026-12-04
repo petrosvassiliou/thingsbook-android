@@ -475,30 +475,19 @@ public actor FirebaseCloudSyncService {
             }
 
             let webHost = "https://\(config.projectId).web.app"
-            let idpRes: AuthResponse
-            if !accessToken.isEmpty {
-                idpRes = try await callAuthEndpoint(
-                    endpoint: "accounts:signInWithIdp",
-                    apiKey: config.apiKey,
-                    body: [
-                        "postBody": "access_token=\(Self.formUrlEncode(accessToken))&providerId=google.com",
-                        "requestUri": webHost,
-                        "returnIdpCredential": true,
-                        "returnSecureToken": true
-                    ]
-                )
-            } else {
-                idpRes = try await callAuthEndpoint(
-                    endpoint: "accounts:signInWithIdp",
-                    apiKey: config.apiKey,
-                    body: [
-                        "postBody": "id_token=\(Self.formUrlEncode(idToken))&providerId=google.com",
-                        "requestUri": webHost,
-                        "returnIdpCredential": true,
-                        "returnSecureToken": true
-                    ]
-                )
-            }
+            let postBody = !accessToken.isEmpty
+                ? "access_token=\(Self.formUrlEncode(accessToken))&providerId=google.com"
+                : "id_token=\(Self.formUrlEncode(idToken))&providerId=google.com"
+            let idpRes = try await callAuthEndpoint(
+                endpoint: "accounts:signInWithIdp",
+                apiKey: config.apiKey,
+                body: [
+                    "postBody": postBody,
+                    "requestUri": webHost,
+                    "returnIdpCredential": true,
+                    "returnSecureToken": true
+                ]
+            )
 
             let resolvedEmail = (idpRes.email ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             let displayEmail = resolvedEmail.isEmpty ? idpRes.localId : resolvedEmail

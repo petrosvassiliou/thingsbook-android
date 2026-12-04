@@ -180,17 +180,15 @@ struct IOSTaskDetailSheet: View {
                                     pickedWhenDate = newDate
                                     let newWhenMs = DateEpochConverter.startOfDayMillis(for: newDate)
                                     let currentDeadline = hasDeadlineDate ? DateEpochConverter.startOfDayMillis(for: pickedDeadlineDate) : nil
-                                    let resolved = WhenScheduleResolver.resolve(
-                                        previousScheduleState: draft.scheduleState,
-                                        previousWhenMillis: draft.whenDate,
-                                        previousDeadlineMillis: currentDeadline,
-                                        newScheduleState: .upcoming,
+                                    let updatedDeadline = WhenScheduleResolver.reconcileDeadlineOnWhenChange(
+                                        oldWhenMillis: draft.whenDate,
+                                        oldDeadlineMillis: currentDeadline,
                                         newWhenMillis: newWhenMs,
                                         mode: WhenEndDateMode.normalized(store.preferences.whenEndDateMode)
                                     )
-                                    draft.whenDate = resolved.whenMillis
-                                    draft.deadline = resolved.deadlineMillis
-                                    if let updatedDl = resolved.deadlineMillis {
+                                    draft.whenDate = newWhenMs
+                                    draft.deadline = updatedDeadline
+                                    if let updatedDl = updatedDeadline {
                                         hasDeadlineDate = true
                                         pickedDeadlineDate = DateEpochConverter.date(fromMillis: updatedDl)
                                     }
@@ -485,18 +483,16 @@ struct IOSTaskDetailSheet: View {
         }
 
         let currentDeadline = hasDeadlineDate ? DateEpochConverter.startOfDayMillis(for: pickedDeadlineDate) : nil
-        let resolved = WhenScheduleResolver.resolve(
-            previousScheduleState: draft.scheduleState,
-            previousWhenMillis: draft.whenDate,
-            previousDeadlineMillis: currentDeadline,
-            newScheduleState: newState,
+        let updatedDeadline = WhenScheduleResolver.reconcileDeadlineOnWhenChange(
+            oldWhenMillis: draft.whenDate,
+            oldDeadlineMillis: currentDeadline,
             newWhenMillis: targetWhen,
             mode: WhenEndDateMode.normalized(store.preferences.whenEndDateMode)
         )
         draft.scheduleState = newState
-        draft.whenDate = resolved.whenMillis
-        draft.deadline = resolved.deadlineMillis
-        if let updatedDl = resolved.deadlineMillis {
+        draft.whenDate = targetWhen
+        draft.deadline = updatedDeadline
+        if let updatedDl = updatedDeadline {
             hasDeadlineDate = true
             pickedDeadlineDate = DateEpochConverter.date(fromMillis: updatedDl)
         }

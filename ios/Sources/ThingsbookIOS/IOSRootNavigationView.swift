@@ -414,7 +414,7 @@ struct IOSRootNavigationView: View {
 
     @ViewBuilder
     private func searchResultsSections(isCompactPhone: Bool) -> some View {
-        let result = (try? store.database.searchQuickFind(rawQuery: searchText)) ?? ([], [])
+        let result = (try? store.database.searchQuickFind(rawQuery: searchText)) ?? (tasks: [TaskItem](), projects: [Project]())
         if !result.projects.isEmpty {
             Section(store.tr("entity_projects")) {
                 ForEach(result.projects) { project in

@@ -4454,12 +4454,9 @@ public final class ThingsbookStore: ObservableObject {
                 self.backgroundAppNapSuspendTask?.cancel()
                 let localOnly = self.preferences.localOnlyDbMode
                 #if canImport(UIKit)
-                var bgTaskId = UIBackgroundTaskIdentifier.invalid
-                bgTaskId = UIApplication.shared.beginBackgroundTask(withName: "ThingsbookFlushDirty") {
-                    if bgTaskId != .invalid {
-                        UIApplication.shared.endBackgroundTask(bgTaskId)
-                        bgTaskId = .invalid
-                    }
+                let bgTaskBox = IOSBackgroundTaskBox()
+                bgTaskBox.id = UIApplication.shared.beginBackgroundTask(withName: "ThingsbookFlushDirty") {
+                    bgTaskBox.endIfActive()
                 }
                 #endif
                 self.backgroundAppNapSuspendTask = Task { [weak self] in
@@ -4467,12 +4464,7 @@ public final class ThingsbookStore: ObservableObject {
                     if let self, !localOnly {
                         await self.cloudSync.pushDirtyOnlyIfSignedIn(localOnlyMode: false)
                     }
-                    if bgTaskId != .invalid {
-                        await MainActor.run {
-                            UIApplication.shared.endBackgroundTask(bgTaskId)
-                            bgTaskId = .invalid
-                        }
-                    }
+                    bgTaskBox.endIfActive()
                     #endif
                     try? await Task.sleep(nanoseconds: 15_000_000_000)
                     guard !Task.isCancelled, let self else { return }
@@ -5915,6 +5907,24 @@ public final class ThingsbookStore: ObservableObject {
         }
     }
 }
+
+#if canImport(UIKit)
+private final class IOSBackgroundTaskBox: @unchecked Sendable {
+    private let lock = NSLock()
+    var id: UIBackgroundTaskIdentifier = .invalid
+
+    func endIfActive() {
+        lock.lock()
+        let current = id
+        id = .invalid
+        lock.unlock()
+        guard current != .invalid else { return }
+        DispatchQueue.main.async {
+            UIApplication.shared.endBackgroundTask(current)
+        }
+    }
+}
+#endif
 
 public extension View {
     @MainActor

@@ -34,10 +34,10 @@ struct IOSQuickCaptureSheet: View {
                         .font(.system(size: 15))
                         .lineLimit(2...6)
 
-                    if !parsed.matchedTagTitles.isEmpty || parsed.whenDateMillis != nil || parsed.deadlineMillis != nil {
+                    if !parsed.matchedTags.isEmpty || parsed.whenDate != nil || parsed.deadline != nil {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 6) {
-                                if parsed.whenDateMillis != nil {
+                                if parsed.whenDate != nil {
                                     Label(store.tr("action_when"), systemImage: "calendar")
                                         .font(.caption.weight(.semibold))
                                         .padding(.horizontal, 8)
@@ -45,7 +45,7 @@ struct IOSQuickCaptureSheet: View {
                                         .background(Capsule().fill(IOSPalette.todayStar.opacity(0.16)))
                                         .foregroundStyle(IOSPalette.todayStar)
                                 }
-                                if parsed.deadlineMillis != nil {
+                                if parsed.deadline != nil {
                                     Label(store.tr("action_deadline"), systemImage: "flag.fill")
                                         .font(.caption.weight(.semibold))
                                         .padding(.horizontal, 8)
@@ -53,8 +53,8 @@ struct IOSQuickCaptureSheet: View {
                                         .background(Capsule().fill(IOSPalette.deadlineRed.opacity(0.16)))
                                         .foregroundStyle(IOSPalette.deadlineRed)
                                 }
-                                ForEach(parsed.matchedTagTitles, id: \.self) { tag in
-                                    Text("#\(tag)")
+                                ForEach(parsed.matchedTags) { tag in
+                                    Text("#\(tag.title)")
                                         .font(.caption.weight(.semibold))
                                         .padding(.horizontal, 8)
                                         .padding(.vertical, 3)
@@ -110,14 +110,18 @@ struct IOSQuickCaptureSheet: View {
                                 .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
                                 .filter { !$0.isEmpty }
                                 .joined(separator: "\n")
-                            store.smartParseVoiceDump(
-                                dump,
-                                destination: selectedProjectId.isEmpty
-                                    ? (targetSchedule == .today ? .today : .inbox)
-                                    : .project(selectedProjectId)
-                            ) { _ in
-                                isSmartParsing = false
-                                dismiss()
+                            let dest: QuickShareDestination = selectedProjectId.isEmpty
+                                ? (targetSchedule == .today ? .today : .inbox)
+                                : .project(selectedProjectId)
+                            Task {
+                                _ = await store.smartParseVoiceDump(
+                                    rawText: dump,
+                                    defaultDestination: dest
+                                )
+                                await MainActor.run {
+                                    isSmartParsing = false
+                                    dismiss()
+                                }
                             }
                         } label: {
                             HStack(spacing: 8) {
@@ -210,7 +214,22 @@ struct IOSQuickCaptureSheet: View {
             }
         }
 
-        store.quickCaptureTask(rawInput: trimmed, extraNotes: notes, destination: dest)
+        let parsed = store.parseSmartSyntax(trimmed)
+        let titleToSave = parsed.cleanTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? trimmed
+            : parsed.cleanTitle
+        store.quickCaptureTask(
+            title: titleToSave,
+            notes: notes,
+            destination: dest,
+            scheduleStateOverride: parsed.scheduleState,
+            whenDate: parsed.whenDate,
+            deadline: parsed.deadline,
+            durationMinutes: parsed.durationMinutes,
+            tagIds: parsed.matchedTagIds,
+            isMilestone: parsed.isMilestone,
+            isInProgress: parsed.isInProgress
+        )
         dismiss()
     }
 }

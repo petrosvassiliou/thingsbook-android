@@ -410,10 +410,11 @@ final class ThingsbookCoreTests: XCTestCase {
     // MARK: - 7. v2.0.0-beta.11 AppUpdateService Beta Channel, Stable Isolation & Version Bump
 
     func testAppUpdateServiceSemanticVersioningAndBetaIsolationV181() {
-        XCTAssertEqual(AppUpdateService.currentVersion, "3.10.2")
-        XCTAssertEqual(AppUpdateService.displayVersion, "3.10.2")
-        XCTAssertEqual(AppUpdateService.currentBuildNumber, 147)
+        XCTAssertEqual(AppUpdateService.currentVersion, "3.11.0")
+        XCTAssertEqual(AppUpdateService.displayVersion, "3.11.0")
+        XCTAssertEqual(AppUpdateService.currentBuildNumber, 148)
         XCTAssertFalse(AppUpdateService.currentVersionIsPrerelease)
+        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.11.0", current: "3.10.2"))
         XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.10.2", current: "3.10.1"))
         XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.10.1", current: "3.10.0"))
         XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.10.0", current: "3.9.2"))
@@ -8550,6 +8551,23 @@ final class ThingsbookCoreTests: XCTestCase {
                 isWakeStreamHealthy: false
             ),
             5_000_000_000
+        )
+
+        // v3.11.0 Sideloadable iOS App Update URLs (SideStore & AltStore)
+        let sampleRelease = ReleaseUpdateInfo(
+            tagName: "v3.11.0",
+            versionString: "3.11.0",
+            releaseNotes: "iPhone & iPad release",
+            htmlUrl: "https://github.com/petrosvassiliou/thingsbook-android/releases/tag/v3.11.0",
+            dmgDownloadUrl: "https://github.com/petrosvassiliou/thingsbook-android/releases/download/v3.11.0/Thingsbook-iOS.ipa"
+        )
+        XCTAssertEqual(
+            AppUpdateService.sideStoreInstallURL(for: sampleRelease)?.scheme,
+            "sidestore"
+        )
+        XCTAssertEqual(
+            AppUpdateService.altStoreInstallURL(for: sampleRelease)?.scheme,
+            "altstore"
         )
     }
 }

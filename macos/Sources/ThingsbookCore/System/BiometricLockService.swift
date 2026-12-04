@@ -17,6 +17,15 @@ public enum BiometricLockService {
         return context.biometryType == .touchID
     }
 
+    public static var supportsFaceID: Bool {
+        let context = LAContext()
+        var error: NSError?
+        guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) else {
+            return false
+        }
+        return context.biometryType == .faceID
+    }
+
     public static func authenticate(reason: String) async -> Bool {
         let context = LAContext()
         var error: NSError?

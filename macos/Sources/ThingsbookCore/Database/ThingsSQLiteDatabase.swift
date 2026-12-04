@@ -266,20 +266,34 @@ public final class ThingsSQLiteDatabase: @unchecked Sendable {
     }
 
     public static func realUserHomeDirectoryPath() -> String {
+        #if os(macOS)
         if let pw = getpwuid(getuid()), let dir = pw.pointee.pw_dir {
             let resolved = String(cString: dir)
             if !resolved.isEmpty {
                 return resolved
             }
         }
+        #endif
         return NSHomeDirectory()
     }
 
     public static func sharedHostSupportDirectoryURL() -> URL {
+        #if os(macOS)
         let folder = URL(fileURLWithPath: realUserHomeDirectoryPath(), isDirectory: true)
             .appendingPathComponent("Library/Application Support/Thingsbook", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         return folder
+        #else
+        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true).appendingPathComponent("Library/Application Support", isDirectory: true)
+        let folder = appSupport.appendingPathComponent("Thingsbook", isDirectory: true)
+        try? FileManager.default.createDirectory(
+            at: folder,
+            withIntermediateDirectories: true,
+            attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]
+        )
+        return folder
+        #endif
     }
 
     public static func widgetStateBridgeURL() -> URL {
@@ -300,12 +314,19 @@ public final class ThingsSQLiteDatabase: @unchecked Sendable {
     }
 
     public static func notifyExternalDatabaseMutated() {
+        #if os(macOS)
         DistributedNotificationCenter.default().postNotificationName(
             NSNotification.Name(externalDatabaseDidMutateNotification),
             object: nil,
             userInfo: nil,
             deliverImmediately: true
         )
+        #else
+        NotificationCenter.default.post(
+            name: NSNotification.Name(externalDatabaseDidMutateNotification),
+            object: nil
+        )
+        #endif
     }
 
     public static func defaultDatabaseURL() -> URL {

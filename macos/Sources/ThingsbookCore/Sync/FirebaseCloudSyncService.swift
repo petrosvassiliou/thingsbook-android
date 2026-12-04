@@ -1,5 +1,10 @@
 import Foundation
+#if canImport(AppKit)
 import AppKit
+#elseif canImport(UIKit)
+import UIKit
+#endif
+import AuthenticationServices
 import CryptoKit
 import Darwin
 
@@ -103,6 +108,25 @@ public enum CloudSyncError: LocalizedError {
         }
     }
 }
+
+#if canImport(UIKit)
+@MainActor
+private final class FirebaseIOSWebAuthAnchor: NSObject, ASWebAuthenticationPresentationContextProviding {
+    static let shared = FirebaseIOSWebAuthAnchor()
+    var activeSession: ASWebAuthenticationSession?
+
+    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        if let keyWin = scenes.flatMap(\.windows).first(where: \.isKeyWindow) {
+            return keyWin
+        }
+        if let anyWin = scenes.flatMap(\.windows).first {
+            return anyWin
+        }
+        return ASPresentationAnchor()
+    }
+}
+#endif
 
 /// Pure URLSession Firebase Auth + Firestore v1 + Secondary ntfy.sh Delta Sync engine
 /// matching Android (`SyncRepository.kt`) & ChromeOS (`cloudSync.ts`).
@@ -388,13 +412,107 @@ public actor FirebaseCloudSyncService {
         }
     }
 
-    /// Signs in with Google via secure localhost loopback callback bridged through Thingsbook's authorized Firebase Hosting domain,
-    /// exchanging the Google credential via Firebase IdentityToolkit `accounts:signInWithIdp` for a native macOS session.
+    /// Signs in with Google via secure localhost loopback callback bridged through Thingsbook's authorized Firebase Hosting domain
+    /// (or native `ASWebAuthenticationSession` PKCE on iOS), exchanging the Google credential via Firebase IdentityToolkit
+    /// `accounts:signInWithIdp` for a native Thingsbook session.
     public func signInWithGoogleBrowser(mergeLocalTasks: Bool, localOnlyMode: Bool) async throws -> String {
         let config = FirebaseConfig.loadActive()
         updateSnapshot(patchStatus: .syncing, error: nil)
 
         do {
+            #if canImport(UIKit)
+            let clientId = GoogleTasksService.builtInClientId
+            let callbackScheme = GoogleTasksService.builtInCallbackScheme
+            let redirectURI = "\(callbackScheme):/oauth2redirect"
+            let pkce = Self.generateIOSPKCEPair()
+            let stateNonce = UUID().uuidString.replacingOccurrences(of: "-", with: "")
+
+            var authComps = URLComponents(string: "https://accounts.google.com/o/oauth2/v2/auth")!
+            authComps.queryItems = [
+                URLQueryItem(name: "client_id", value: clientId),
+                URLQueryItem(name: "redirect_uri", value: redirectURI),
+                URLQueryItem(name: "response_type", value: "code"),
+                URLQueryItem(name: "scope", value: "openid email profile"),
+                URLQueryItem(name: "prompt", value: "select_account"),
+                URLQueryItem(name: "state", value: stateNonce),
+                URLQueryItem(name: "code_challenge", value: pkce.challenge),
+                URLQueryItem(name: "code_challenge_method", value: "S256")
+            ]
+            guard let authUrl = authComps.url else {
+                throw CloudSyncError.networkFailure("Could not construct Google Sign-In URL.")
+            }
+
+            let authCode = try await Self.performIOSCustomSchemeGoogleAuth(
+                authURL: authUrl,
+                callbackScheme: callbackScheme,
+                expectedState: stateNonce
+            )
+
+            var tokenReq = URLRequest(url: URL(string: "https://oauth2.googleapis.com/token")!)
+            tokenReq.httpMethod = "POST"
+            tokenReq.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+            var tokenForm = URLComponents()
+            tokenForm.queryItems = [
+                URLQueryItem(name: "code", value: authCode),
+                URLQueryItem(name: "client_id", value: clientId),
+                URLQueryItem(name: "redirect_uri", value: redirectURI),
+                URLQueryItem(name: "grant_type", value: "authorization_code"),
+                URLQueryItem(name: "code_verifier", value: pkce.verifier)
+            ]
+            tokenReq.httpBody = tokenForm.percentEncodedQuery?.data(using: .utf8)
+            let (tokenData, tokenHttp) = try await session.data(for: tokenReq)
+            let status = (tokenHttp as? HTTPURLResponse)?.statusCode ?? 0
+            let tokenJson = (try? JSONSerialization.jsonObject(with: tokenData) as? [String: Any]) ?? [:]
+            guard (200..<300).contains(status) else {
+                let errDesc = (tokenJson["error_description"] as? String) ?? (tokenJson["error"] as? String) ?? "HTTP \(status)"
+                throw CloudSyncError.invalidCredentials("Google token exchange failed: \(errDesc)")
+            }
+
+            let accessToken = (tokenJson["access_token"] as? String) ?? ""
+            let idToken = (tokenJson["id_token"] as? String) ?? ""
+            guard !accessToken.isEmpty || !idToken.isEmpty else {
+                throw CloudSyncError.invalidCredentials("Google Sign-In did not return a token.")
+            }
+
+            let webHost = "https://\(config.projectId).web.app"
+            let idpRes: AuthResponse
+            if !accessToken.isEmpty {
+                idpRes = try await callAuthEndpoint(
+                    endpoint: "accounts:signInWithIdp",
+                    apiKey: config.apiKey,
+                    body: [
+                        "postBody": "access_token=\(Self.formUrlEncode(accessToken))&providerId=google.com",
+                        "requestUri": webHost,
+                        "returnIdpCredential": true,
+                        "returnSecureToken": true
+                    ]
+                )
+            } else {
+                idpRes = try await callAuthEndpoint(
+                    endpoint: "accounts:signInWithIdp",
+                    apiKey: config.apiKey,
+                    body: [
+                        "postBody": "id_token=\(Self.formUrlEncode(idToken))&providerId=google.com",
+                        "requestUri": webHost,
+                        "returnIdpCredential": true,
+                        "returnSecureToken": true
+                    ]
+                )
+            }
+
+            let resolvedEmail = (idpRes.email ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let displayEmail = resolvedEmail.isEmpty ? idpRes.localId : resolvedEmail
+            let topic = Self.deriveOAuthChannelTopic(uid: idpRes.localId)
+
+            try await finalizeLogin(
+                authRes: idpRes,
+                email: displayEmail,
+                topic: topic,
+                mergeLocalTasks: mergeLocalTasks,
+                localOnlyMode: localOnlyMode
+            )
+            return displayEmail
+            #else
             let stateNonce = UUID().uuidString.replacingOccurrences(of: "-", with: "")
             let loopback = try Self.createLoopbackServerSocket()
             defer { Darwin.close(loopback.fd) }
@@ -465,11 +583,75 @@ public actor FirebaseCloudSyncService {
                 localOnlyMode: localOnlyMode
             )
             return displayEmail
+            #endif
         } catch {
             updateSnapshot(patchStatus: .offline, error: error.localizedDescription)
             throw error
         }
     }
+
+    #if canImport(UIKit)
+    private static func generateIOSPKCEPair() -> (verifier: String, challenge: String) {
+        var bytes = [UInt8](repeating: 0, count: 32)
+        _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        let verifier = Data(bytes).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+        let digest = SHA256.hash(data: Data(verifier.utf8))
+        let challenge = Data(digest).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+        return (verifier, challenge)
+    }
+
+    @MainActor
+    private static func performIOSCustomSchemeGoogleAuth(
+        authURL: URL,
+        callbackScheme: String,
+        expectedState: String
+    ) async throws -> String {
+        let callbackURL: URL = try await withCheckedThrowingContinuation { cont in
+            let webSession = ASWebAuthenticationSession(
+                url: authURL,
+                callbackURLScheme: callbackScheme
+            ) { url, err in
+                Task { @MainActor in
+                    FirebaseIOSWebAuthAnchor.shared.activeSession = nil
+                }
+                if let err {
+                    cont.resume(throwing: CloudSyncError.invalidCredentials(err.localizedDescription))
+                    return
+                }
+                guard let url else {
+                    cont.resume(throwing: CloudSyncError.invalidCredentials("Google Sign-In was cancelled."))
+                    return
+                }
+                cont.resume(returning: url)
+            }
+            webSession.presentationContextProvider = FirebaseIOSWebAuthAnchor.shared
+            webSession.prefersEphemeralWebBrowserSession = false
+            FirebaseIOSWebAuthAnchor.shared.activeSession = webSession
+            if !webSession.start() {
+                FirebaseIOSWebAuthAnchor.shared.activeSession = nil
+                cont.resume(throwing: CloudSyncError.networkFailure("Could not open Google Sign-In sheet."))
+            }
+        }
+        let comps = URLComponents(url: callbackURL, resolvingAgainstBaseURL: false)
+        if let errMsg = comps?.queryItems?.first(where: { $0.name == "error" })?.value {
+            throw CloudSyncError.invalidCredentials("Google Sign-In error: \(errMsg)")
+        }
+        let returnedState = comps?.queryItems?.first(where: { $0.name == "state" })?.value ?? ""
+        guard returnedState == expectedState else {
+            throw CloudSyncError.invalidCredentials("Google Sign-In state mismatch.")
+        }
+        guard let code = comps?.queryItems?.first(where: { $0.name == "code" })?.value, !code.isEmpty else {
+            throw CloudSyncError.invalidCredentials("Missing authorization code from Google Sign-In.")
+        }
+        return code
+    }
+    #endif
 
     public func sendPasswordResetEmail(email rawEmail: String) async throws {
         let email = rawEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()

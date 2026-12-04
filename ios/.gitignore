@@ -1,0 +1,4 @@
+.build-ios/
+dist/
+xcuserdata/
+*.xcworkspace/xcuserdata/

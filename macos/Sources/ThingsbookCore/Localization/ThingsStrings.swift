@@ -1,5 +1,9 @@
 import Foundation
+#if canImport(AppKit)
 import AppKit
+#elseif canImport(UIKit)
+import UIKit
+#endif
 
 public enum AppLanguage: String, CaseIterable, Codable, Sendable, Identifiable {
     case system = "system"
@@ -51,20 +55,24 @@ public enum ThingsResourceLoader {
             return direct
         }
         if let resURL = Bundle.main.resourceURL {
-            let bundleCandidate = resURL.appendingPathComponent("ThingsbookMac_ThingsbookCore.bundle")
-            if let subBundle = Bundle(url: bundleCandidate),
-               let found = subBundle.url(forResource: name, withExtension: ext) {
-                return found
+            for bundleName in ["ThingsbookMac_ThingsbookCore.bundle", "ThingsbookCore_ThingsbookCore.bundle"] {
+                let bundleCandidate = resURL.appendingPathComponent(bundleName)
+                if let subBundle = Bundle(url: bundleCandidate),
+                   let found = subBundle.url(forResource: name, withExtension: ext) {
+                    return found
+                }
             }
             let fileCandidate = resURL.appendingPathComponent("\(name).\(ext)")
             if FileManager.default.fileExists(atPath: fileCandidate.path) {
                 return fileCandidate
             }
         }
-        let mainRootBundle = Bundle.main.bundleURL.appendingPathComponent("ThingsbookMac_ThingsbookCore.bundle")
-        if let subBundle = Bundle(url: mainRootBundle),
-           let found = subBundle.url(forResource: name, withExtension: ext) {
-            return found
+        for bundleName in ["ThingsbookMac_ThingsbookCore.bundle", "ThingsbookCore_ThingsbookCore.bundle"] {
+            let mainRootBundle = Bundle.main.bundleURL.appendingPathComponent(bundleName)
+            if let subBundle = Bundle(url: mainRootBundle),
+               let found = subBundle.url(forResource: name, withExtension: ext) {
+                return found
+            }
         }
         #if SWIFT_PACKAGE
         if let spmURL = Bundle.module.url(forResource: name, withExtension: ext) {
@@ -74,6 +82,7 @@ public enum ThingsResourceLoader {
         return nil
     }
 
+    #if canImport(AppKit)
     public static func menuBarIconImage() -> NSImage? {
         if let url2x = url(forResource: "MenuBarIconTemplate@2x", withExtension: "png"),
            let img = NSImage(contentsOf: url2x) {
@@ -105,6 +114,16 @@ public enum ThingsResourceLoader {
         }
         return nil
     }
+    #elseif canImport(UIKit)
+    public static func appIconUIImage() -> UIImage? {
+        if let pngURL = url(forResource: "AppIcon-1024", withExtension: "png"),
+           let data = try? Data(contentsOf: pngURL),
+           let img = UIImage(data: data) {
+            return img
+        }
+        return nil
+    }
+    #endif
 }
 
 public final class ThingsStrings: @unchecked Sendable {

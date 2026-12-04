@@ -1,0 +1,323 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		50E0B0D81170BBB0E9923DEA /* ThingsbookIOSApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C9886B68E55BCF6229006DA /* ThingsbookIOSApp.swift */; };
+		6DF876C538CA2DD17AB190AB /* IOSTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE11347437A1014FAF7C8A42 /* IOSTheme.swift */; };
+		35524D05F287B9704A4BF0C7 /* IOSRootNavigationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 344E1BE945B27C66839D1C22 /* IOSRootNavigationView.swift */; };
+		776F1CA9E1131829A8DBD186 /* IOSTaskRowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 305E1FF730FE5DF8252F4BBE /* IOSTaskRowView.swift */; };
+		8DE048DA7A7130A666C84E74 /* IOSSmartListDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E8BCE85925D44033AE611C4 /* IOSSmartListDetailView.swift */; };
+		0EBF0C245761216B5BC814EB /* IOSProjectDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8EBCB44513428E4E4AB70638 /* IOSProjectDetailView.swift */; };
+		DB4C8A7712836C54D59C9EEE /* IOSTaskDetailSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE1C7BB55508E3716F01A186 /* IOSTaskDetailSheet.swift */; };
+		22439DD12BFA5076FB874DD1 /* IOSQuickCaptureSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6756972B1CC6F940A3B4D01 /* IOSQuickCaptureSheet.swift */; };
+		C966276C5DEC828EB91F9F02 /* IOSSettingsAndToolsSheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51BE8E29E9D4CBB19ED201BA /* IOSSettingsAndToolsSheets.swift */; };
+		ACA3BBE5964FCFD8E758FEC6 /* ThingsbookStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3C84082FF2EA244673069F4 /* ThingsbookStore.swift */; };
+		5A054A9CCB1AD404A4FDFEB8 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = ECB7FAA10964ED5D650B0CD8 /* Assets.xcassets */; };
+		89CCC5A660C3E9AC812051AD /* strings.json in Resources */ = {isa = PBXBuildFile; fileRef = F4BEB082ABDAE9CF0F3E1206 /* strings.json */; };
+		7107C317888559850E9B9569 /* ThingsbookCore in Frameworks */ = {isa = PBXBuildFile; productRef = B271D44C86B2BDC12D71E068 /* ThingsbookCore */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		7F49E140558DFFD93A6C8416 /* Thingsbook.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Thingsbook.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		1F03017DFFA26AE40EA59A24 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; name = Info.plist; path = Resources/Info.plist; sourceTree = "<group>"; };
+		3C9886B68E55BCF6229006DA /* ThingsbookIOSApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ThingsbookIOSApp.swift"; path = "Sources/ThingsbookIOS/ThingsbookIOSApp.swift"; sourceTree = "<group>"; };
+		EE11347437A1014FAF7C8A42 /* IOSTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "IOSTheme.swift"; path = "Sources/ThingsbookIOS/IOSTheme.swift"; sourceTree = "<group>"; };
+		344E1BE945B27C66839D1C22 /* IOSRootNavigationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "IOSRootNavigationView.swift"; path = "Sources/ThingsbookIOS/IOSRootNavigationView.swift"; sourceTree = "<group>"; };
+		305E1FF730FE5DF8252F4BBE /* IOSTaskRowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "IOSTaskRowView.swift"; path = "Sources/ThingsbookIOS/IOSTaskRowView.swift"; sourceTree = "<group>"; };
+		7E8BCE85925D44033AE611C4 /* IOSSmartListDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "IOSSmartListDetailView.swift"; path = "Sources/ThingsbookIOS/IOSSmartListDetailView.swift"; sourceTree = "<group>"; };
+		8EBCB44513428E4E4AB70638 /* IOSProjectDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "IOSProjectDetailView.swift"; path = "Sources/ThingsbookIOS/IOSProjectDetailView.swift"; sourceTree = "<group>"; };
+		FE1C7BB55508E3716F01A186 /* IOSTaskDetailSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "IOSTaskDetailSheet.swift"; path = "Sources/ThingsbookIOS/IOSTaskDetailSheet.swift"; sourceTree = "<group>"; };
+		B6756972B1CC6F940A3B4D01 /* IOSQuickCaptureSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "IOSQuickCaptureSheet.swift"; path = "Sources/ThingsbookIOS/IOSQuickCaptureSheet.swift"; sourceTree = "<group>"; };
+		51BE8E29E9D4CBB19ED201BA /* IOSSettingsAndToolsSheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "IOSSettingsAndToolsSheets.swift"; path = "Sources/ThingsbookIOS/IOSSettingsAndToolsSheets.swift"; sourceTree = "<group>"; };
+		E3C84082FF2EA244673069F4 /* ThingsbookStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ThingsbookStore.swift"; path = "../macos/Sources/ThingsbookMac/State/ThingsbookStore.swift"; sourceTree = "<group>"; };
+		ECB7FAA10964ED5D650B0CD8 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; name = "Assets.xcassets"; path = "Resources/Assets.xcassets"; sourceTree = "<group>"; };
+		F4BEB082ABDAE9CF0F3E1206 /* strings.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = "strings.json"; path = "../macos/Resources/Localization/strings.json"; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		60F6091FE84ADD03666F9578 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7107C317888559850E9B9569 /* ThingsbookCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		DD58899FB99E4BFA49CF94C6 = {
+			isa = PBXGroup;
+			children = (
+				CCAB4B8E51D7A183DA8B9DB4 /* Sources */,
+				79A2385FD485578F47095ADD /* Resources */,
+				109E249B858553EF71E4CE49 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		CCAB4B8E51D7A183DA8B9DB4 /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				3C9886B68E55BCF6229006DA /* ThingsbookIOSApp.swift */,
+				EE11347437A1014FAF7C8A42 /* IOSTheme.swift */,
+				344E1BE945B27C66839D1C22 /* IOSRootNavigationView.swift */,
+				305E1FF730FE5DF8252F4BBE /* IOSTaskRowView.swift */,
+				7E8BCE85925D44033AE611C4 /* IOSSmartListDetailView.swift */,
+				8EBCB44513428E4E4AB70638 /* IOSProjectDetailView.swift */,
+				FE1C7BB55508E3716F01A186 /* IOSTaskDetailSheet.swift */,
+				B6756972B1CC6F940A3B4D01 /* IOSQuickCaptureSheet.swift */,
+				51BE8E29E9D4CBB19ED201BA /* IOSSettingsAndToolsSheets.swift */,
+				E3C84082FF2EA244673069F4 /* ThingsbookStore.swift */,
+			);
+			name = Sources;
+			sourceTree = "<group>";
+		};
+		79A2385FD485578F47095ADD /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				1F03017DFFA26AE40EA59A24 /* Info.plist */,
+				ECB7FAA10964ED5D650B0CD8 /* Assets.xcassets */,
+				F4BEB082ABDAE9CF0F3E1206 /* strings.json */,
+			);
+			name = Resources;
+			sourceTree = "<group>";
+		};
+		109E249B858553EF71E4CE49 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				7F49E140558DFFD93A6C8416 /* Thingsbook.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		6633DB1D8A0079D1BA9446AF /* ThingsbookIOS */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 815FCEECA37E755AACF0425D /* Build configuration list for PBXNativeTarget "ThingsbookIOS" */;
+			buildPhases = (
+				BB96004DBE04C011CDA67A23 /* Sources */,
+				60F6091FE84ADD03666F9578 /* Frameworks */,
+				121251BB44AE339035267CA2 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = ThingsbookIOS;
+			packageProductDependencies = (
+				B271D44C86B2BDC12D71E068 /* ThingsbookCore */,
+			);
+			productName = Thingsbook;
+			productReference = 7F49E140558DFFD93A6C8416 /* Thingsbook.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		76DAA788C524D940B31DBA74 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					6633DB1D8A0079D1BA9446AF = {
+						CreatedOnToolsVersion = 16.0;
+					};
+				};
+			};
+			buildConfigurationList = 858ADF52B5105BFA62F90A10 /* Build configuration list for PBXProject "ThingsbookIOS" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				de,
+				fr,
+				it,
+				es,
+				Base,
+			);
+			mainGroup = DD58899FB99E4BFA49CF94C6;
+			packageReferences = (
+				53B4EFE3E6217DA906E4E069 /* XCLocalSwiftPackageReference "../macos" */,
+			);
+			productRefGroup = 109E249B858553EF71E4CE49 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				6633DB1D8A0079D1BA9446AF /* ThingsbookIOS */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		121251BB44AE339035267CA2 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5A054A9CCB1AD404A4FDFEB8 /* Assets.xcassets in Resources */,
+				89CCC5A660C3E9AC812051AD /* strings.json in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		BB96004DBE04C011CDA67A23 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				50E0B0D81170BBB0E9923DEA /* ThingsbookIOSApp.swift in Sources */,
+				6DF876C538CA2DD17AB190AB /* IOSTheme.swift in Sources */,
+				35524D05F287B9704A4BF0C7 /* IOSRootNavigationView.swift in Sources */,
+				776F1CA9E1131829A8DBD186 /* IOSTaskRowView.swift in Sources */,
+				8DE048DA7A7130A666C84E74 /* IOSSmartListDetailView.swift in Sources */,
+				0EBF0C245761216B5BC814EB /* IOSProjectDetailView.swift in Sources */,
+				DB4C8A7712836C54D59C9EEE /* IOSTaskDetailSheet.swift in Sources */,
+				22439DD12BFA5076FB874DD1 /* IOSQuickCaptureSheet.swift in Sources */,
+				C966276C5DEC828EB91F9F02 /* IOSSettingsAndToolsSheets.swift in Sources */,
+				ACA3BBE5964FCFD8E758FEC6 /* ThingsbookStore.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		E36D03322B287D68393AB974 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		1FBE901B0A3F59237F803592 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		D3D98E930231013F87298142 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 148;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Resources/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 3.11.0;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-lsqlite3",
+					"-lz",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.thingsbook.ios;
+				PRODUCT_NAME = Thingsbook;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		B87CAA252594B647C295F444 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 148;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Resources/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 3.11.0;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-lsqlite3",
+					"-lz",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.thingsbook.ios;
+				PRODUCT_NAME = Thingsbook;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		858ADF52B5105BFA62F90A10 /* Build configuration list for PBXProject "ThingsbookIOS" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E36D03322B287D68393AB974 /* Debug */,
+				1FBE901B0A3F59237F803592 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		815FCEECA37E755AACF0425D /* Build configuration list for PBXNativeTarget "ThingsbookIOS" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D3D98E930231013F87298142 /* Debug */,
+				B87CAA252594B647C295F444 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		53B4EFE3E6217DA906E4E069 /* XCLocalSwiftPackageReference "../macos" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ../macos;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		B271D44C86B2BDC12D71E068 /* ThingsbookCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 53B4EFE3E6217DA906E4E069 /* XCLocalSwiftPackageReference "../macos" */;
+			productName = ThingsbookCore;
+		};
+/* End XCSwiftPackageProductDependency section */
+
+	};
+	rootObject = 76DAA788C524D940B31DBA74 /* Project object */;
+}

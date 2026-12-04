@@ -5,7 +5,8 @@ let package = Package(
     name: "ThingsbookMac",
     defaultLocalization: "en",
     platforms: [
-        .macOS(.v14)
+        .macOS(.v14),
+        .iOS(.v17)
     ],
     products: [
         .library(
@@ -36,12 +37,16 @@ let package = Package(
                 .linkedLibrary("sqlite3"),
                 .linkedLibrary("z"),
                 .linkedFramework("Security"),
-                .linkedFramework("IOKit"),
+                .linkedFramework("IOKit", .when(platforms: [.macOS])),
                 .linkedFramework("Network"),
                 .linkedFramework("EventKit"),
                 .linkedFramework("LocalAuthentication"),
                 .linkedFramework("UserNotifications"),
-                .linkedFramework("AppKit")
+                .linkedFramework("AuthenticationServices"),
+                .linkedFramework("CoreSpotlight"),
+                .linkedFramework("UniformTypeIdentifiers"),
+                .linkedFramework("AppKit", .when(platforms: [.macOS])),
+                .linkedFramework("UIKit", .when(platforms: [.iOS]))
             ]
         ),
         .executableTarget(
@@ -50,7 +55,7 @@ let package = Package(
             path: "Sources/ThingsbookMac",
             linkerSettings: [
                 .linkedFramework("SwiftUI"),
-                .linkedFramework("AppKit"),
+                .linkedFramework("AppKit", .when(platforms: [.macOS])),
                 .linkedFramework("AppIntents"),
                 .linkedFramework("WidgetKit"),
                 .linkedFramework("UniformTypeIdentifiers"),
@@ -67,7 +72,7 @@ let package = Package(
                 .linkedFramework("SwiftUI"),
                 .linkedFramework("WidgetKit"),
                 .linkedFramework("AppIntents"),
-                .unsafeFlags(["-Xlinker", "-e", "-Xlinker", "_NSExtensionMain"])
+                .unsafeFlags(["-Xlinker", "-e", "-Xlinker", "_NSExtensionMain"], .when(platforms: [.macOS]))
             ]
         ),
         .executableTarget(
@@ -76,10 +81,10 @@ let package = Package(
             path: "Sources/ThingsbookShare",
             linkerSettings: [
                 .linkedFramework("SwiftUI"),
-                .linkedFramework("AppKit"),
+                .linkedFramework("AppKit", .when(platforms: [.macOS])),
                 .linkedFramework("UniformTypeIdentifiers"),
                 .linkedFramework("WidgetKit"),
-                .unsafeFlags(["-Xlinker", "-e", "-Xlinker", "_NSExtensionMain"])
+                .unsafeFlags(["-Xlinker", "-e", "-Xlinker", "_NSExtensionMain"], .when(platforms: [.macOS]))
             ]
         ),
         .testTarget(

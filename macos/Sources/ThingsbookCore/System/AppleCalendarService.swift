@@ -1,6 +1,10 @@
 import Foundation
 import EventKit
+#if canImport(AppKit)
 import AppKit
+#elseif canImport(UIKit)
+import UIKit
+#endif
 
 public final class AppleCalendarService: @unchecked Sendable {
     public static let shared = AppleCalendarService()
@@ -11,7 +15,7 @@ public final class AppleCalendarService: @unchecked Sendable {
 
     public var authorizationGranted: Bool {
         let status = EKEventStore.authorizationStatus(for: .event)
-        if #available(macOS 14.0, *) {
+        if #available(macOS 14.0, iOS 17.0, *) {
             return status == .fullAccess
         } else {
             return status == .authorized
@@ -20,7 +24,7 @@ public final class AppleCalendarService: @unchecked Sendable {
 
     public func requestAccess() async -> Bool {
         do {
-            if #available(macOS 14.0, *) {
+            if #available(macOS 14.0, iOS 17.0, *) {
                 return try await eventStore.requestFullAccessToEvents()
             } else {
                 return try await eventStore.requestAccess(to: .event)
@@ -116,18 +120,41 @@ public final class AppleCalendarService: @unchecked Sendable {
         let date = DateEpochConverter.date(fromMillis: event.startMillis)
         let secondsSince2001 = Int(date.timeIntervalSinceReferenceDate)
         if let url = URL(string: "calshow:\(secondsSince2001)") {
+            #if canImport(AppKit)
             NSWorkspace.shared.open(url)
+            #elseif canImport(UIKit)
+            Task { @MainActor in
+                UIApplication.shared.open(url)
+            }
+            #endif
         }
     }
 
     private static func hexFromCGColor(_ cgColor: CGColor?) -> UInt32 {
-        guard let cgColor,
-              let nsColor = NSColor(cgColor: cgColor)?.usingColorSpace(.sRGB) else {
+        guard let cgColor else { return 0xFF1A73E8 }
+        #if canImport(AppKit)
+        guard let nsColor = NSColor(cgColor: cgColor)?.usingColorSpace(.sRGB) else {
             return 0xFF1A73E8
         }
         let r = UInt32(min(255, max(0, Int(round(nsColor.redComponent * 255)))))
         let g = UInt32(min(255, max(0, Int(round(nsColor.greenComponent * 255)))))
         let b = UInt32(min(255, max(0, Int(round(nsColor.blueComponent * 255)))))
         return (0xFF << 24) | (r << 16) | (g << 8) | b
+        #elseif canImport(UIKit)
+        let uiColor = UIColor(cgColor: cgColor)
+        var red: CGFloat = 0
+        var green: CGFloat = 0
+        var blue: CGFloat = 0
+        var alpha: CGFloat = 0
+        guard uiColor.getRed(&red, green: &green, blue: &blue, alpha: &alpha) else {
+            return 0xFF1A73E8
+        }
+        let r = UInt32(min(255, max(0, Int(round(red * 255)))))
+        let g = UInt32(min(255, max(0, Int(round(green * 255)))))
+        let b = UInt32(min(255, max(0, Int(round(blue * 255)))))
+        return (0xFF << 24) | (r << 16) | (g << 8) | b
+        #else
+        return 0xFF1A73E8
+        #endif
     }
 }

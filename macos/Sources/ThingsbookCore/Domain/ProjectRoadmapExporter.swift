@@ -1,6 +1,10 @@
 import Foundation
 import SwiftUI
+#if canImport(AppKit)
 import AppKit
+#elseif canImport(UIKit)
+import UIKit
+#endif
 import CoreGraphics
 
 fileprivate enum RoadmapSnapshotRow: Identifiable {
@@ -68,12 +72,18 @@ public enum ProjectRoadmapExporter {
         guard let cgImage = renderer.cgImage else {
             return nil
         }
+        #if canImport(AppKit)
         let bitmapRep = NSBitmapImageRep(cgImage: cgImage)
         bitmapRep.size = NSSize(
             width: CGFloat(cgImage.width) / max(1.0, scale),
             height: CGFloat(cgImage.height) / max(1.0, scale)
         )
         return bitmapRep.representation(using: .png, properties: [:])
+        #elseif canImport(UIKit)
+        return UIImage(cgImage: cgImage, scale: max(1.0, scale), orientation: .up).pngData()
+        #else
+        return nil
+        #endif
     }
 
     @MainActor
@@ -387,9 +397,15 @@ public enum ProjectRoadmapExporter {
         ctx.scaleBy(x: safeScale, y: safeScale)
         drawHeadlessRoadmap(in: ctx, size: size, project: project, headings: headings, layout: layout, generalLabel: generalLabel, dayColumnWidth: dayColumnWidth)
         guard let cgImage = ctx.makeImage() else { return nil }
+        #if canImport(AppKit)
         let rep = NSBitmapImageRep(cgImage: cgImage)
         rep.size = NSSize(width: size.width, height: size.height)
         return rep.representation(using: .png, properties: [:])
+        #elseif canImport(UIKit)
+        return UIImage(cgImage: cgImage, scale: safeScale, orientation: .up).pngData()
+        #else
+        return nil
+        #endif
     }
 
     private static func computeCanvasSize(
@@ -679,8 +695,13 @@ public enum ProjectRoadmapExporter {
         ctx.restoreGState()
     }
 
+    #if canImport(AppKit)
     fileprivate static let milestoneRoyalVioletNSColor = NSColor(calibratedRed: 0.49, green: 0.23, blue: 0.93, alpha: 1.0)
     fileprivate static let milestoneRoyalVioletColor = Color(nsColor: NSColor(calibratedRed: 0.49, green: 0.23, blue: 0.93, alpha: 1.0))
+    #elseif canImport(UIKit)
+    fileprivate static let milestoneRoyalVioletUIColor = UIColor(red: 0.49, green: 0.23, blue: 0.93, alpha: 1.0)
+    fileprivate static let milestoneRoyalVioletColor = Color(uiColor: UIColor(red: 0.49, green: 0.23, blue: 0.93, alpha: 1.0))
+    #endif
 
     fileprivate static func makeDiamondCGPath(center: CGPoint, radius: CGFloat) -> CGPath {
         let path = CGMutablePath()
@@ -702,7 +723,11 @@ public enum ProjectRoadmapExporter {
         let diamond = makeDiamondCGPath(center: center, radius: radius)
         ctx.saveGState()
         ctx.addPath(diamond)
+        #if canImport(AppKit)
         ctx.setFillColor(milestoneRoyalVioletNSColor.cgColor)
+        #elseif canImport(UIKit)
+        ctx.setFillColor(milestoneRoyalVioletUIColor.cgColor)
+        #endif
         ctx.fillPath()
         ctx.addPath(diamond)
         ctx.setStrokeColor(CGColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.92))
@@ -711,6 +736,7 @@ public enum ProjectRoadmapExporter {
         ctx.restoreGState()
 
         let labelString = "◆ \(title)" as NSString
+        #if canImport(AppKit)
         let attrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.boldSystemFont(ofSize: fontSize),
             .foregroundColor: milestoneRoyalVioletNSColor
@@ -724,6 +750,20 @@ public enum ProjectRoadmapExporter {
         )
         labelString.draw(at: labelOrigin, withAttributes: attrs)
         NSGraphicsContext.current = prevCtx
+        #elseif canImport(UIKit)
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: UIFont.boldSystemFont(ofSize: fontSize),
+            .foregroundColor: milestoneRoyalVioletUIColor
+        ]
+        UIGraphicsPushContext(ctx)
+        let textSize = labelString.size(withAttributes: attrs)
+        let labelOrigin = CGPoint(
+            x: center.x + radius + 5.0,
+            y: center.y - textSize.height * 0.5
+        )
+        labelString.draw(at: labelOrigin, withAttributes: attrs)
+        UIGraphicsPopContext()
+        #endif
     }
 }
 

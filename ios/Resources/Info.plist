@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>$(DEVELOPMENT_LANGUAGE)</string>
+    <key>CFBundleDisplayName</key>
+    <string>Thingsbook</string>
+    <key>CFBundleExecutable</key>
+    <string>$(EXECUTABLE_NAME)</string>
+    <key>CFBundleIdentifier</key>
+    <string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>Thingsbook</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>3.11.0</string>
+    <key>CFBundleVersion</key>
+    <string>148</string>
+    <key>LSRequiresIPhoneOS</key>
+    <true/>
+    <key>ITSAppUsesNonExemptEncryption</key>
+    <false/>
+    <key>UIFileSharingEnabled</key>
+    <true/>
+    <key>LSSupportsOpeningDocumentsInPlace</key>
+    <true/>
+    <key>UILaunchScreen</key>
+    <dict/>
+    <key>UIApplicationSceneManifest</key>
+    <dict>
+        <key>UIApplicationSupportsMultipleScenes</key>
+        <true/>
+    </dict>
+    <key>UISupportedInterfaceOrientations</key>
+    <array>
+        <string>UIInterfaceOrientationPortrait</string>
+        <string>UIInterfaceOrientationLandscapeLeft</string>
+        <string>UIInterfaceOrientationLandscapeRight</string>
+    </array>
+    <key>UISupportedInterfaceOrientations~ipad</key>
+    <array>
+        <string>UIInterfaceOrientationPortrait</string>
+        <string>UIInterfaceOrientationPortraitUpsideDown</string>
+        <string>UIInterfaceOrientationLandscapeLeft</string>
+        <string>UIInterfaceOrientationLandscapeRight</string>
+    </array>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeRole</key>
+            <string>Editor</string>
+            <key>CFBundleURLName</key>
+            <string>com.thingsbook.ios.deeplink</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>thingsbook</string>
+            </array>
+        </dict>
+        <dict>
+            <key>CFBundleTypeRole</key>
+            <string>Editor</string>
+            <key>CFBundleURLName</key>
+            <string>com.thingsbook.ios.googleoauth</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>com.googleusercontent.apps.116792699915-lml3ku71k6trif91v2joccbct0see2s0</string>
+            </array>
+        </dict>
+    </array>
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>Thingsbook displays your scheduled calendar events alongside Today and Upcoming tasks.</string>
+    <key>NSCalendarsUsageDescription</key>
+    <string>Thingsbook displays your scheduled calendar events alongside Today and Upcoming tasks.</string>
+    <key>NSRemindersFullAccessUsageDescription</key>
+    <string>Thingsbook imports Siri and Apple Reminders directly into your Inbox when enabled.</string>
+    <key>NSRemindersUsageDescription</key>
+    <string>Thingsbook imports Siri and Apple Reminders directly into your Inbox when enabled.</string>
+    <key>NSFaceIDUsageDescription</key>
+    <string>Thingsbook uses Face ID to unlock your private To-Dos when App Lock is enabled.</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Thingsbook uses the microphone for Voice Quick Capture dictation.</string>
+    <key>NSSpeechRecognitionUsageDescription</key>
+    <string>Thingsbook transcribes spoken notes into actionable To-Dos.</string>
+    <key>NSPhotoLibraryUsageDescription</key>
+    <string>Thingsbook attaches selected images to your To-Dos and Projects.</string>
+    <key>NSCameraUsageDescription</key>
+    <string>Thingsbook captures document and photo attachments for your To-Dos.</string>
+</dict>
+</plist>

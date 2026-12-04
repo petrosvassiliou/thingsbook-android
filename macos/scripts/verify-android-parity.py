@@ -20,10 +20,12 @@ GRADLE_FILE = REPO_ROOT / "app" / "build.gradle.kts"
 BACKUP_KT = REPO_ROOT / "app" / "src" / "main" / "java" / "com" / "pv" / "thingsbook" / "data" / "backup" / "ThingsBackupCodec.kt"
 MANIFEST_FILE = REPO_ROOT / "macos" / "PARITY_MANIFEST.json"
 INFO_PLIST = REPO_ROOT / "macos" / "Resources" / "Info.plist"
+IOS_INFO_PLIST = REPO_ROOT / "ios" / "Resources" / "Info.plist"
 STRINGS_JSON = REPO_ROOT / "macos" / "Resources" / "Localization" / "strings.json"
 CORE_STRINGS_JSON = REPO_ROOT / "macos" / "Sources" / "ThingsbookCore" / "Resources" / "strings.json"
 BACKUP_SWIFT = REPO_ROOT / "macos" / "Sources" / "ThingsbookCore" / "Backup" / "ThingsBackupCodec.swift"
 SWIFT_SOURCES_DIR = REPO_ROOT / "macos" / "Sources"
+IOS_SWIFT_SOURCES_DIR = REPO_ROOT / "ios" / "Sources"
 
 
 def fail(msg: str) -> None:
@@ -49,7 +51,11 @@ def audit_swift_localization_references(mac_strings: dict[str, dict[str, str]]) 
     direct_fmt_re = re.compile(r'\b(?:trf|format)\(\s*"([a-z0-9_]+)"')
     title_key_re = re.compile(r'case\s+\.[a-zA-Z0-9_]+\s*:\s*return\s*"([a-z0-9_]+)"')
 
-    for swift_file in sorted(SWIFT_SOURCES_DIR.rglob("*.swift")):
+    all_swift_files = sorted(SWIFT_SOURCES_DIR.rglob("*.swift"))
+    if IOS_SWIFT_SOURCES_DIR.is_dir():
+        all_swift_files.extend(sorted(IOS_SWIFT_SOURCES_DIR.rglob("*.swift")))
+
+    for swift_file in all_swift_files:
         rel = str(swift_file.relative_to(REPO_ROOT))
         content = swift_file.read_text(encoding="utf-8")
 
@@ -135,6 +141,17 @@ def main() -> int:
         if manifest.get("bundleIdentifier") != plist.get("CFBundleIdentifier"):
             fail(
                 f"PARITY_MANIFEST bundleIdentifier ({manifest.get('bundleIdentifier')}) != Info.plist CFBundleIdentifier ({plist.get('CFBundleIdentifier')})"
+            )
+
+    if IOS_INFO_PLIST.is_file():
+        ios_plist = plistlib.loads(IOS_INFO_PLIST.read_bytes())
+        if ios_plist.get("CFBundleShortVersionString") != android_version_name:
+            fail(
+                f"ios/Resources/Info.plist CFBundleShortVersionString ({ios_plist.get('CFBundleShortVersionString')}) != Android ({android_version_name})"
+            )
+        if str(ios_plist.get("CFBundleVersion")) != str(android_version_code):
+            fail(
+                f"ios/Resources/Info.plist CFBundleVersion ({ios_plist.get('CFBundleVersion')}) != Android ({android_version_code})"
             )
 
     app_update_swift = REPO_ROOT / "macos" / "Sources" / "ThingsbookCore" / "System" / "AppUpdateService.swift"

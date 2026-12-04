@@ -1,6 +1,8 @@
 import CryptoKit
 import Foundation
+#if os(macOS)
 import IOKit
+#endif
 import LocalAuthentication
 import Security
 
@@ -104,6 +106,7 @@ public enum KeychainStore {
     }
 
     private static func hardwarePlatformUUID() -> String {
+        #if os(macOS)
         let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPlatformExpertDevice"))
         guard service != 0 else { return "thingsbook-macos-vault-fallback" }
         defer { IOObjectRelease(service) }
@@ -112,6 +115,15 @@ public enum KeychainStore {
             return cfProp
         }
         return "thingsbook-macos-vault-fallback"
+        #else
+        let saltKey = "tb_ios_vault_device_salt_v2"
+        if let existing = UserDefaults.standard.string(forKey: saltKey), !existing.isEmpty {
+            return existing
+        }
+        let generated = UUID().uuidString
+        UserDefaults.standard.set(generated, forKey: saltKey)
+        return generated
+        #endif
     }
 
     private static func resolveVaultSymmetricKeyLocked() -> SymmetricKey {
@@ -166,7 +178,11 @@ public enum KeychainStore {
     // MARK: - One-Time Silent Legacy Keychain Migration & Cleanup
 
     private static var isRunningHostedMacApp: Bool {
-        Bundle.main.bundleIdentifier == legacyServiceName
+        #if os(macOS)
+        return Bundle.main.bundleIdentifier == legacyServiceName
+        #else
+        return false
+        #endif
     }
 
     private static func legacyKeychainItemExistsWithoutPrompt(account: String) -> Bool {

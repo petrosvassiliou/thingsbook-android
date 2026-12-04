@@ -1,4 +1,8 @@
+#if canImport(AppKit)
 import AppKit
+#elseif canImport(UIKit)
+import UIKit
+#endif
 import AuthenticationServices
 import CryptoKit
 import Darwin
@@ -200,8 +204,23 @@ public enum GoogleTasksError: LocalizedError {
 @MainActor
 private final class WebAuthPresentationAnchorProvider: NSObject, ASWebAuthenticationPresentationContextProviding {
     static let shared = WebAuthPresentationAnchorProvider()
+    var activeSession: ASWebAuthenticationSession?
+
     func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
-        NSApp?.keyWindow ?? NSApp?.windows.first ?? ASPresentationAnchor()
+        #if canImport(AppKit)
+        return NSApp?.keyWindow ?? NSApp?.windows.first ?? ASPresentationAnchor()
+        #elseif canImport(UIKit)
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        if let keyWin = scenes.flatMap(\.windows).first(where: \.isKeyWindow) {
+            return keyWin
+        }
+        if let anyWin = scenes.flatMap(\.windows).first {
+            return anyWin
+        }
+        return ASPresentationAnchor()
+        #else
+        return ASPresentationAnchor()
+        #endif
     }
 }
 
@@ -382,6 +401,9 @@ public actor GoogleTasksService {
                 url: authURL,
                 callbackURLScheme: callbackScheme
             ) { url, err in
+                Task { @MainActor in
+                    WebAuthPresentationAnchorProvider.shared.activeSession = nil
+                }
                 if let err = err as? ASWebAuthenticationSessionError,
                    err.code == .canceledLogin {
                     cont.resume(throwing: GoogleTasksError.authorizationCancelled)
@@ -399,7 +421,9 @@ public actor GoogleTasksService {
             }
             webSession.presentationContextProvider = WebAuthPresentationAnchorProvider.shared
             webSession.prefersEphemeralWebBrowserSession = false
+            WebAuthPresentationAnchorProvider.shared.activeSession = webSession
             if !webSession.start() {
+                WebAuthPresentationAnchorProvider.shared.activeSession = nil
                 cont.resume(throwing: GoogleTasksError.authorizationFailed("Could not start authentication session."))
             }
         }
@@ -462,8 +486,12 @@ public actor GoogleTasksService {
             codeChallenge: codeChallenge
         )
 
-        _ = await MainActor.run {
-            NSWorkspace.shared.open(authURL)
+        await MainActor.run {
+            #if canImport(AppKit)
+            _ = NSWorkspace.shared.open(authURL)
+            #elseif canImport(UIKit)
+            UIApplication.shared.open(authURL)
+            #endif
         }
 
         return try await withCheckedThrowingContinuation { cont in

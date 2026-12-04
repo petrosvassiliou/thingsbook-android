@@ -1,5 +1,9 @@
 import Foundation
+#if canImport(AppKit)
 import AppKit
+#elseif canImport(UIKit)
+import UIKit
+#endif
 import Darwin
 
 public struct ReleaseUpdateInfo: Equatable, Sendable {
@@ -58,9 +62,9 @@ public enum MacInAppUpdateError: LocalizedError, Equatable, Sendable {
 }
 
 public enum AppUpdateService {
-    public static let currentVersion = "3.10.2"
-    public static let displayVersion = "3.10.2"
-    public static let currentBuildNumber = 147
+    public static let currentVersion = "3.11.0"
+    public static let displayVersion = "3.11.0"
+    public static let currentBuildNumber = 148
     public static let expectedBundleIdentifier = "com.thingsbook.macos"
     private static let latestReleaseEndpoint = "https://api.github.com/repos/petrosvassiliou/thingsbook-android/releases/latest"
     private static let releasesEndpoint = "https://api.github.com/repos/petrosvassiliou/thingsbook-android/releases?per_page=30"
@@ -229,8 +233,16 @@ public enum AppUpdateService {
             versionString: cleanVer,
             releaseNotes: "",
             htmlUrl: "https://github.com/petrosvassiliou/thingsbook-android/releases/tag/\(tag)",
-            dmgDownloadUrl: "https://github.com/petrosvassiliou/thingsbook-android/releases/download/\(tag)/Thingsbook-macOS-Universal.dmg"
+            dmgDownloadUrl: Self.defaultAssetDownloadURL(forTag: tag)
         )
+    }
+
+    private static func defaultAssetDownloadURL(forTag tag: String) -> String {
+        #if os(macOS)
+        return "https://github.com/petrosvassiliou/thingsbook-android/releases/download/\(tag)/Thingsbook-macOS-Universal.dmg"
+        #else
+        return "https://github.com/petrosvassiliou/thingsbook-android/releases/download/\(tag)/Thingsbook-iOS.ipa"
+        #endif
     }
 
     public static func selectEligibleRelease(
@@ -265,12 +277,17 @@ public enum AppUpdateService {
             }
 
             let assets = (rel["assets"] as? [[String: Any]]) ?? []
-            let dmgAsset = assets.first { a in
+            #if os(macOS)
+            let expectedExt = ".dmg"
+            #else
+            let expectedExt = ".ipa"
+            #endif
+            let pkgAsset = assets.first { a in
                 let name = ((a["name"] as? String) ?? "").lowercased()
-                return name.hasSuffix(".dmg")
+                return name.hasSuffix(expectedExt)
             }
-            guard let dmgAsset,
-                  let downloadUrl = (dmgAsset["browser_download_url"] as? String)?
+            guard let pkgAsset,
+                  let downloadUrl = (pkgAsset["browser_download_url"] as? String)?
                     .trimmingCharacters(in: .whitespacesAndNewlines),
                   !downloadUrl.isEmpty else {
                 continue
@@ -532,6 +549,7 @@ public enum AppUpdateService {
         return lines.joined(separator: "\n")
     }
 
+    #if os(macOS)
     /// Streams the release archive in-app with live byte progress, invisibly mounts and extracts
     /// `Thingsbook.app` into a private staging directory, clears quarantine attributes, verifies its
     /// bundle & code signature, and deletes the temporary archive so the user never handles a `.dmg`.
@@ -758,10 +776,65 @@ public enum AppUpdateService {
         let errStr = String(data: errData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return (proc.terminationStatus, outStr, errStr)
     }
+    #else
+    public static func downloadAndStageUpdate(
+        _ info: ReleaseUpdateInfo,
+        onPhaseChange: @escaping @Sendable (MacInAppUpdatePhase) -> Void
+    ) async throws -> (stagedAppURL: URL, stagingRootURL: URL) {
+        onPhaseChange(.idle)
+        await MainActor.run {
+            openDirectDownloadOrReleasePage(info)
+        }
+        throw MacInAppUpdateError.launchUpdaterFailed(details: "Opened .ipa update in browser.")
+    }
+
+    @MainActor
+    public static func installStagedUpdateAndRelaunch(
+        stagedAppURL: URL,
+        stagingRootURL: URL,
+        targetAppURL: URL? = nil
+    ) throws {
+        throw MacInAppUpdateError.launchUpdaterFailed(details: "Install .ipa via SideStore, AltStore, or Xcode.")
+    }
+    #endif
+
+    public static func sideStoreInstallURL(for info: ReleaseUpdateInfo) -> URL? {
+        guard let ipa = info.dmgDownloadUrl,
+              let encoded = ipa.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) else {
+            return nil
+        }
+        return URL(string: "sidestore://install?url=\(encoded)")
+    }
+
+    public static func altStoreInstallURL(for info: ReleaseUpdateInfo) -> URL? {
+        guard let ipa = info.dmgDownloadUrl,
+              let encoded = ipa.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) else {
+            return nil
+        }
+        return URL(string: "altstore://install?url=\(encoded)")
+    }
+
+    public static func openDirectDownloadOrReleasePage(_ info: ReleaseUpdateInfo) {
+        let targetStr = info.dmgDownloadUrl ?? info.htmlUrl
+        guard let url = URL(string: targetStr) else { return }
+        #if canImport(AppKit)
+        NSWorkspace.shared.open(url)
+        #elseif canImport(UIKit)
+        Task { @MainActor in
+            UIApplication.shared.open(url)
+        }
+        #endif
+    }
 
     public static func openReleaseNotesPage(_ info: ReleaseUpdateInfo) {
         if let url = URL(string: info.htmlUrl) {
+            #if canImport(AppKit)
             NSWorkspace.shared.open(url)
+            #elseif canImport(UIKit)
+            Task { @MainActor in
+                UIApplication.shared.open(url)
+            }
+            #endif
         }
     }
 

@@ -1,8 +1,13 @@
 import Foundation
 import Combine
 import SwiftUI
+#if canImport(AppKit)
 import AppKit
+#elseif canImport(UIKit)
+import UIKit
+#endif
 import UniformTypeIdentifiers
+import UserNotifications
 import WidgetKit
 import ThingsbookCore
 
@@ -268,6 +273,7 @@ public final class ThingsbookStore: ObservableObject {
             return
         }
         settingsTab = tab
+        #if os(macOS)
         isSettingsPresented = false
         NSApp.activate(ignoringOtherApps: true)
         if let handler = openSettingsWindowHandler {
@@ -275,14 +281,25 @@ public final class ThingsbookStore: ObservableObject {
         } else {
             NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
         }
+        #else
+        if let handler = openSettingsWindowHandler {
+            handler()
+        } else {
+            isSettingsPresented = true
+        }
+        #endif
     }
 
     public func openInNewWindow(_ destination: NavigationDestination? = nil) {
         guard !isLocked else { return }
         let target = destination ?? selectedDestination
+        #if os(macOS)
         NSApp.activate(ignoringOtherApps: true)
+        #endif
         if let handler = openSecondaryWindowHandler ?? primaryStore?.openSecondaryWindowHandler {
             handler(target)
+        } else {
+            selectedDestination = target
         }
     }
 
@@ -422,7 +439,11 @@ public final class ThingsbookStore: ObservableObject {
             database.removeRemoteSyncObserver(remId)
         }
         if let extObs = externalDbMutationObserver {
+            #if os(macOS)
             DistributedNotificationCenter.default().removeObserver(extObs)
+            #else
+            NotificationCenter.default.removeObserver(extObs)
+            #endif
         }
     }
 
@@ -638,6 +659,7 @@ public final class ThingsbookStore: ObservableObject {
         refreshGoogleTasks(silent: true)
         refreshAppleReminders(silent: true)
         syncGoogleCalendarNow(silent: true)
+        #if os(macOS)
         externalDbMutationObserver = DistributedNotificationCenter.default().addObserver(
             forName: NSNotification.Name(ThingsSQLiteDatabase.externalDatabaseDidMutateNotification),
             object: nil,
@@ -649,6 +671,19 @@ public final class ThingsbookStore: ObservableObject {
                 self.scheduleCloudSyncDebounced()
             }
         }
+        #else
+        externalDbMutationObserver = NotificationCenter.default.addObserver(
+            forName: NSNotification.Name(ThingsSQLiteDatabase.externalDatabaseDidMutateNotification),
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.reloadSnapshot()
+                self.scheduleCloudSyncDebounced()
+            }
+        }
+        #endif
 
         Task { [weak self] in
             guard let self else { return }
@@ -743,6 +778,7 @@ public final class ThingsbookStore: ObservableObject {
 
     public func syncDockBadgeAndSpotlightIndex() {
         guard primaryStore == nil else { return }
+        #if os(macOS)
         if let app = NSApp {
             let nextBadge = resolvedDockBadgeText
             if app.dockTile.badgeLabel != nextBadge {
@@ -750,6 +786,10 @@ public final class ThingsbookStore: ObservableObject {
                 app.dockTile.display()
             }
         }
+        #elseif canImport(UIKit)
+        let badgeCount = Int(resolvedDockBadgeText ?? "0") ?? 0
+        UNUserNotificationCenter.current().setBadgeCount(badgeCount) { _ in }
+        #endif
         MacSpotlightIndexService.shared.syncIndexDebounced(
             openTasks: allOpenTasks,
             activeProjects: projects,
@@ -1256,10 +1296,22 @@ public final class ThingsbookStore: ObservableObject {
         return visible + remainder
     }
 
+    #if os(macOS)
     public func handleRowClick(taskId: String, modifiers: NSEvent.ModifierFlags = NSEvent.modifierFlags) {
+        handleRowClickWithFlags(
+            taskId: taskId,
+            isShift: modifiers.contains(.shift),
+            isCmd: modifiers.contains(.command)
+        )
+    }
+    #else
+    public func handleRowClick(taskId: String, isShift: Bool = false, isCmd: Bool = false) {
+        handleRowClickWithFlags(taskId: taskId, isShift: isShift, isCmd: isCmd)
+    }
+    #endif
+
+    private func handleRowClickWithFlags(taskId: String, isShift: Bool, isCmd: Bool) {
         guard !isTimelineFullScreen else { return }
-        let isShift = modifiers.contains(.shift)
-        let isCmd = modifiers.contains(.command)
 
         if isShift {
             let visible = currentVisibleTaskIdsInOrder()
@@ -1563,6 +1615,7 @@ public final class ThingsbookStore: ObservableObject {
     }
 
     public func applyThemeModeToApp() {
+        #if os(macOS)
         guard let app = NSApp else { return }
         switch preferences.themeMode.lowercased() {
         case "light":
@@ -1572,6 +1625,22 @@ public final class ThingsbookStore: ObservableObject {
         default:
             app.appearance = nil
         }
+        #elseif canImport(UIKit)
+        let style: UIUserInterfaceStyle
+        switch preferences.themeMode.lowercased() {
+        case "light":
+            style = .light
+        case "dark":
+            style = .dark
+        default:
+            style = .unspecified
+        }
+        for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
+            for win in scene.windows {
+                win.overrideUserInterfaceStyle = style
+            }
+        }
+        #endif
     }
 
     public func cycleThemeMode() {
@@ -2471,7 +2540,11 @@ public final class ThingsbookStore: ObservableObject {
             if magicPlusActiveDrop?.indicatorSlotId != resolved.indicatorSlotId ||
                magicPlusActiveDrop?.indicatorEdge != resolved.indicatorEdge ||
                magicPlusActiveDrop?.mode != resolved.mode {
+                #if os(macOS)
                 NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .default)
+                #elseif canImport(UIKit)
+                UISelectionFeedbackGenerator().selectionChanged()
+                #endif
             }
             magicPlusActiveDrop = resolved
         }
@@ -2498,7 +2571,11 @@ public final class ThingsbookStore: ObservableObject {
             slots: registeredMagicPlusSlots
         )
         magicPlusActiveDrop = nil
+        #if os(macOS)
         NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .default)
+        #elseif canImport(UIKit)
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        #endif
 
         if resolved.mode == .heading, let pid = activeProjectId {
             let headingOrder = ThingsSQLiteDatabase.computeMidpointOrder(
@@ -2749,8 +2826,12 @@ public final class ThingsbookStore: ObservableObject {
         flushModalDraftsIfNeeded()
         let fresh = self.taskIncludingTrash(byId: task.id) ?? task
         let markdown = TaskItem.formatMarkdown(fresh, untitledFallback: tr("macos_untitled_todo"))
+        #if os(macOS)
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(markdown, forType: .string)
+        #elseif canImport(UIKit)
+        UIPasteboard.general.string = markdown
+        #endif
         showToast(tr("action_copy_todo"))
     }
 
@@ -2764,8 +2845,12 @@ public final class ThingsbookStore: ObservableObject {
         let markdown = items
             .map { TaskItem.formatMarkdown($0, untitledFallback: tr("macos_untitled_todo")) }
             .joined(separator: "\n")
+        #if os(macOS)
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(markdown, forType: .string)
+        #elseif canImport(UIKit)
+        UIPasteboard.general.string = markdown
+        #endif
         showToast(tr("action_copy_todo"))
     }
 
@@ -3739,7 +3824,39 @@ public final class ThingsbookStore: ObservableObject {
 
     // MARK: - Backup Export / Import & CSV
 
+    public func buildBackupExportData(password: String?) throws -> (fileName: String, data: Data, payload: ThingsbookBackupPayload) {
+        let df = DateFormatter()
+        df.dateFormat = "yyyy-MM-dd"
+        let fileName = "Thingsbook-Backup-\(df.string(from: Date())).tbbackup"
+        let payload = try database.buildBackupPayload(preferences: preferences)
+        let encoded = try ThingsBackupCodec.encodeBackup(payload: payload, password: password)
+        return (fileName, encoded, payload)
+    }
+
+    public func buildCsvExportData() throws -> (fileName: String, data: Data) {
+        let csv = try database.exportCsv()
+        return ("Thingsbook-Tasks.csv", Data(csv.utf8))
+    }
+
+    public func importCsvFromURL(_ url: URL) {
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+        guard let raw = try? String(contentsOf: url, encoding: .utf8) else { return }
+        let count = (try? database.importCsv(raw)) ?? 0
+        reloadSnapshot()
+        showToast(trf("csv_status_imported", count))
+        triggerImmediateCloudSync()
+    }
+
+    @discardableResult
+    public func importExternalProjectFileURL(_ url: URL, areaIdOverride: String? = nil) -> Bool {
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+        return importExternalProjectFromURL(url, areaIdOverride: areaIdOverride)
+    }
+
     public func exportBackupInteractively(password: String?) {
+        #if os(macOS)
         let panel = NSSavePanel()
         panel.title = tr("backup_create_button")
         let df = DateFormatter()
@@ -3767,9 +3884,11 @@ public final class ThingsbookStore: ObservableObject {
                 showToast(trf("backup_status_failed", error.localizedDescription))
             }
         }
+        #endif
     }
 
     public func importBackupInteractively() {
+        #if os(macOS)
         let panel = NSOpenPanel()
         panel.title = tr("backup_restore_button")
         panel.canChooseFiles = true
@@ -3779,9 +3898,12 @@ public final class ThingsbookStore: ObservableObject {
         if panel.runModal() == .OK, let url = panel.url {
             importBackupFromURL(url)
         }
+        #endif
     }
 
     public func importBackupFromURL(_ url: URL) {
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
         guard let rawData = try? Data(contentsOf: url) else { return }
         do {
             let inspection = try ThingsBackupCodec.inspectBackup(rawBytes: rawData)
@@ -3863,6 +3985,7 @@ public final class ThingsbookStore: ObservableObject {
     }
 
     public func exportCsvInteractively() {
+        #if os(macOS)
         let panel = NSSavePanel()
         panel.title = tr("settings_csv_export")
         panel.nameFieldStringValue = "Thingsbook-Tasks.csv"
@@ -3873,9 +3996,11 @@ public final class ThingsbookStore: ObservableObject {
                 showToast(trf("csv_status_exported", allOpenTasks.count + logbookTasks.count))
             }
         }
+        #endif
     }
 
     public func importCsvInteractively() {
+        #if os(macOS)
         let panel = NSOpenPanel()
         panel.title = tr("settings_csv_import")
         panel.allowedContentTypes = [.commaSeparatedText, .plainText]
@@ -3884,12 +4009,14 @@ public final class ThingsbookStore: ObservableObject {
             let count = (try? database.importCsv(raw)) ?? 0
             showToast(trf("csv_status_imported", count))
         }
+        #endif
     }
 
     // MARK: - v3.0 Asana & Microsoft Planner Import / Export
 
     @discardableResult
     public func importAsanaProjectInteractively(areaIdOverride: String? = nil) -> Bool {
+        #if os(macOS)
         let panel = NSOpenPanel()
         panel.title = tr("v30_import_asana")
         panel.canChooseFiles = true
@@ -3901,10 +4028,14 @@ public final class ThingsbookStore: ObservableObject {
             return false
         }
         return importExternalProjectFromURL(url, areaIdOverride: areaIdOverride)
+        #else
+        return false
+        #endif
     }
 
     @discardableResult
     public func importPlannerProjectInteractively(areaIdOverride: String? = nil) -> Bool {
+        #if os(macOS)
         let xlsxType = UTType(filenameExtension: "xlsx") ?? .data
         let panel = NSOpenPanel()
         panel.title = tr("v30_import_planner")
@@ -3917,6 +4048,9 @@ public final class ThingsbookStore: ObservableObject {
             return false
         }
         return importExternalProjectFromURL(url, areaIdOverride: areaIdOverride)
+        #else
+        return false
+        #endif
     }
 
     @discardableResult
@@ -3947,6 +4081,7 @@ public final class ThingsbookStore: ObservableObject {
     }
 
     public func exportProjectExternalInteractively(projectId: String, format: ExternalExportFormat) {
+        #if os(macOS)
         do {
             let exported = try database.exportProjectExternal(projectId: projectId, format: format)
             let xlsxType = UTType(filenameExtension: "xlsx") ?? .data
@@ -3976,6 +4111,7 @@ public final class ThingsbookStore: ObservableObject {
         } catch {
             showToast(error.localizedDescription)
         }
+        #endif
     }
 
     // MARK: - App Lock, Updates, Midnight & Notification Actions
@@ -4178,13 +4314,23 @@ public final class ThingsbookStore: ObservableObject {
         startCoalescedCalendarClockIfNeeded()
     }
 
+    private var isApplicationCurrentlyActive: Bool {
+        #if os(macOS)
+        return NSApplication.shared.isActive
+        #elseif canImport(UIKit)
+        return UIApplication.shared.applicationState == .active
+        #else
+        return true
+        #endif
+    }
+
     private func startCoalescedCalendarClockIfNeeded() {
         guard midnightTimer == nil else { return }
-        guard NSApplication.shared.isActive, preferences.calendarEventsEnabled else { return }
+        guard isApplicationCurrentlyActive, preferences.calendarEventsEnabled else { return }
         let timer = Timer.scheduledTimer(withTimeInterval: 60.0, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                guard NSApplication.shared.isActive else {
+                guard self.isApplicationCurrentlyActive else {
                     self.stopCoalescedCalendarClock()
                     return
                 }
@@ -4205,7 +4351,7 @@ public final class ThingsbookStore: ObservableObject {
         backgroundSyncTask = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { break }
-                let isAppActive = await MainActor.run { NSApplication.shared.isActive }
+                let isAppActive = await MainActor.run { self.isApplicationCurrentlyActive }
                 let streamHealthy = await self.cloudSync.isWakeStreamHealthy
                 guard let intervalNs = FirebaseCloudSyncService.computeSyncPollIntervalNanoseconds(
                     isAppActive: isAppActive,
@@ -4215,7 +4361,7 @@ public final class ThingsbookStore: ObservableObject {
                 }
                 try? await Task.sleep(nanoseconds: intervalNs)
                 guard !Task.isCancelled else { break }
-                let stillActive = await MainActor.run { NSApplication.shared.isActive }
+                let stillActive = await MainActor.run { self.isApplicationCurrentlyActive }
                 guard stillActive else { break }
                 let localOnly = await MainActor.run { self.preferences.localOnlyDbMode }
                 if localOnly {
@@ -4259,8 +4405,18 @@ public final class ThingsbookStore: ObservableObject {
     private func setupCloudSyncLifecycleObservers() {
         startActiveSyncLoopIfNeeded()
 
+        #if os(macOS)
+        let didBecomeActiveName = NSApplication.didBecomeActiveNotification
+        let didResignActiveName = NSApplication.didResignActiveNotification
+        let willTerminateName = NSApplication.willTerminateNotification
+        #else
+        let didBecomeActiveName = UIApplication.didBecomeActiveNotification
+        let didResignActiveName = UIApplication.willResignActiveNotification
+        let willTerminateName = UIApplication.willTerminateNotification
+        #endif
+
         appActivationObserver = NotificationCenter.default.addObserver(
-            forName: NSApplication.didBecomeActiveNotification,
+            forName: didBecomeActiveName,
             object: nil,
             queue: .main
         ) { [weak self] _ in
@@ -4287,7 +4443,7 @@ public final class ThingsbookStore: ObservableObject {
         }
 
         appDeactivationObserver = NotificationCenter.default.addObserver(
-            forName: NSApplication.didResignActiveNotification,
+            forName: didResignActiveName,
             object: nil,
             queue: .main
         ) { [weak self] _ in
@@ -4297,16 +4453,37 @@ public final class ThingsbookStore: ObservableObject {
                 self.stopActiveSyncLoop()
                 self.backgroundAppNapSuspendTask?.cancel()
                 let localOnly = self.preferences.localOnlyDbMode
+                #if canImport(UIKit)
+                var bgTaskId = UIBackgroundTaskIdentifier.invalid
+                bgTaskId = UIApplication.shared.beginBackgroundTask(withName: "ThingsbookFlushDirty") {
+                    if bgTaskId != .invalid {
+                        UIApplication.shared.endBackgroundTask(bgTaskId)
+                        bgTaskId = .invalid
+                    }
+                }
+                #endif
                 self.backgroundAppNapSuspendTask = Task { [weak self] in
+                    #if canImport(UIKit)
+                    if let self, !localOnly {
+                        await self.cloudSync.pushDirtyOnlyIfSignedIn(localOnlyMode: false)
+                    }
+                    if bgTaskId != .invalid {
+                        await MainActor.run {
+                            UIApplication.shared.endBackgroundTask(bgTaskId)
+                            bgTaskId = .invalid
+                        }
+                    }
+                    #endif
                     try? await Task.sleep(nanoseconds: 15_000_000_000)
                     guard !Task.isCancelled, let self else { return }
-                    let becameActiveAgain = await MainActor.run { NSApplication.shared.isActive }
+                    let becameActiveAgain = await MainActor.run { self.isApplicationCurrentlyActive }
                     guard !becameActiveAgain else { return }
                     await self.cloudSync.suspendForBackgroundAppNap(localOnlyMode: localOnly)
                 }
             }
         }
 
+        #if os(macOS)
         workspaceSleepObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.willSleepNotification,
             object: nil,
@@ -4347,9 +4524,20 @@ public final class ThingsbookStore: ObservableObject {
                 }
             }
         }
+        #elseif canImport(UIKit)
+        workspaceWakeObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.significantTimeChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                await self?.tickCalendarClockAndRolloverIfNeeded(forceCalendarReload: true)
+            }
+        }
+        #endif
 
         appTerminateObserver = NotificationCenter.default.addObserver(
-            forName: NSApplication.willTerminateNotification,
+            forName: willTerminateName,
             object: nil,
             queue: .main
         ) { [weak self] _ in
@@ -4390,6 +4578,7 @@ public final class ThingsbookStore: ObservableObject {
     // MARK: - File & Image Attachments + Voice Smart Parse (v1.8)
 
     public func pickAndAttachFiles(taskId: String? = nil, projectId: String? = nil) {
+        #if os(macOS)
         guard taskId != nil || projectId != nil else { return }
         let panel = NSOpenPanel()
         panel.title = tr("action_attach_file")
@@ -4400,13 +4589,44 @@ public final class ThingsbookStore: ObservableObject {
         if panel.runModal() == .OK {
             attachDroppedURLs(panel.urls, taskId: taskId, projectId: projectId)
         }
+        #endif
+    }
+
+    public func attachRawData(
+        _ rawData: Data,
+        fileName: String,
+        mimeType: String? = nil,
+        taskId: String? = nil,
+        projectId: String? = nil
+    ) {
+        guard taskId != nil || projectId != nil else { return }
+        do {
+            let prepared = try CrossPlatformAttachmentImporter.prepareRawDataForImport(
+                rawData: rawData,
+                originalName: fileName,
+                mimeTypeHint: mimeType
+            )
+            _ = try database.addAttachment(
+                taskId: taskId,
+                projectId: projectId,
+                fileName: prepared.fileName,
+                mimeType: prepared.mimeType,
+                data: prepared.data
+            )
+            reloadSnapshot()
+            triggerImmediateCloudSync()
+        } catch AttachmentImportPreparationError.tooLarge {
+            showToast(tr("attachment_too_large"))
+        } catch {
+            showToast(error.localizedDescription)
+        }
     }
 
     public func attachDroppedURLs(_ urls: [URL], taskId: String? = nil, projectId: String? = nil) {
         guard taskId != nil || projectId != nil else { return }
         for url in urls {
             do {
-                let prepared = try MacAttachmentImporter.prepareFileForImport(url: url)
+                let prepared = try CrossPlatformAttachmentImporter.prepareFileForImport(url: url)
                 _ = try database.addAttachment(
                     taskId: taskId,
                     projectId: projectId,
@@ -4414,12 +4634,14 @@ public final class ThingsbookStore: ObservableObject {
                     mimeType: prepared.mimeType,
                     data: prepared.data
                 )
-            } catch MacAttachmentImportError.tooLarge {
+            } catch AttachmentImportPreparationError.tooLarge {
                 showToast(tr("attachment_too_large"))
             } catch {
                 showToast(error.localizedDescription)
             }
         }
+        reloadSnapshot()
+        triggerImmediateCloudSync()
     }
 
     @discardableResult
@@ -4736,10 +4958,13 @@ public final class ThingsbookStore: ObservableObject {
     }
 
     public func printCurrentView() {
+        #if os(macOS)
         MacPrintChecklistService.printCurrentDestination(store: self)
+        #endif
     }
 
     public func presentAttachmentPreview(_ attachment: TaskAttachment, in pool: [TaskAttachment] = []) {
+        #if os(macOS)
         let list = pool.isEmpty ? [attachment] : pool
         if !MacQuickLookCoordinator.shared.presentQuickLook(
             attachments: list,
@@ -4748,6 +4973,9 @@ public final class ThingsbookStore: ObservableObject {
         ) {
             previewingAttachment = attachment
         }
+        #else
+        previewingAttachment = attachment
+        #endif
     }
 
     @discardableResult
@@ -5701,11 +5929,18 @@ public extension View {
                 : (task.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                     ? store.tr("macos_untitled_todo")
                     : task.title)
+            #if os(macOS)
+            let accent = ThingsMacPalette.accentBlue
+            let cardBg = ThingsMacPalette.cardSurface
+            #else
+            let accent = Color(red: 0.10, green: 0.45, blue: 0.91)
+            let cardBg = Color(uiColor: .secondarySystemGroupedBackground)
+            #endif
             self.draggable(store.dragPayload(for: task.id)) {
                 HStack(spacing: 7) {
                     Image(systemName: isMulti ? "square.stack.3d.up.fill" : "checkmark.circle")
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(ThingsMacPalette.accentBlue)
+                        .foregroundStyle(accent)
                     Text(previewTitle)
                         .font(.system(size: 12.5, weight: .semibold))
                         .foregroundStyle(.primary)
@@ -5715,12 +5950,12 @@ public extension View {
                 .padding(.vertical, 7)
                 .background(
                     RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .fill(ThingsMacPalette.cardSurface)
+                        .fill(cardBg)
                         .shadow(color: Color.black.opacity(0.14), radius: 8, y: 3)
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .strokeBorder(ThingsMacPalette.accentBlue.opacity(0.45), lineWidth: 1)
+                        .strokeBorder(accent.opacity(0.45), lineWidth: 1)
                 )
             }
         }

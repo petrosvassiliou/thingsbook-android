@@ -236,7 +236,11 @@ struct IOSSmartListDetailView: View {
         let dayTasks = store.filterTasksByActiveTag(store.todayDaytimeTasks)
         let eveningTasks = store.filterTasksByActiveTag(store.thisEveningTasks)
         let todayEpoch = DateEpochConverter.epochDay(for: Date())
-        let todayEvents = store.calendarEventsForEpochDay(todayEpoch, upcomingOnly: false)
+        let todayEvents = store.calendarEventsForEpochDay(
+            todayEpoch,
+            hasScheduledTasksOnDay: !dayTasks.isEmpty || !eveningTasks.isEmpty,
+            upcomingOnly: false
+        )
 
         if let cap = store.todayCapacitySummary() {
             Section {
@@ -450,12 +454,17 @@ struct IOSSmartListDetailView: View {
         } else {
             ForEach(sortedDays, id: \.self) { day in
                 let dayDate = DateEpochConverter.date(fromEpochDay: day)
-                let dayEvents = store.calendarEventsForEpochDay(day, upcomingOnly: true)
+                let dayTasks = grouped[day] ?? []
+                let dayEvents = store.calendarEventsForEpochDay(
+                    day,
+                    hasScheduledTasksOnDay: !dayTasks.isEmpty,
+                    upcomingOnly: true
+                )
                 Section(Self.upcomingDayTitle(dayDate, locale: store.preferences.language.locale)) {
                     ForEach(dayEvents) { ev in
                         calendarEventRow(ev)
                     }
-                    ForEach(grouped[day] ?? []) { task in
+                    ForEach(dayTasks) { task in
                         IOSTaskRowView(store: store, task: task, onTap: { onSelectTask(task) })
                     }
                 }

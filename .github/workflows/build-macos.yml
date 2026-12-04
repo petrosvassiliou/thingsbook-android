@@ -192,7 +192,7 @@ jobs:
     runs-on: macos-26-intel
     needs:
       - build-macos
-    if: always() && needs.build-macos.outputs.built != 'true'
+    if: always() && !cancelled() && needs.build-macos.result == 'failure' && needs.build-macos.outputs.built != 'true'
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4

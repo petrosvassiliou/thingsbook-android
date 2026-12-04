@@ -15,6 +15,7 @@
 		0EBF0C245761216B5BC814EB /* IOSProjectDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8EBCB44513428E4E4AB70638 /* IOSProjectDetailView.swift */; };
 		DB4C8A7712836C54D59C9EEE /* IOSTaskDetailSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE1C7BB55508E3716F01A186 /* IOSTaskDetailSheet.swift */; };
 		22439DD12BFA5076FB874DD1 /* IOSQuickCaptureSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6756972B1CC6F940A3B4D01 /* IOSQuickCaptureSheet.swift */; };
+		A59A8DDDFB94020FA9FE6BD3 /* IOSWorkspaceInspectorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 179F3200E73CE490C4ADE7AC /* IOSWorkspaceInspectorView.swift */; };
 		C966276C5DEC828EB91F9F02 /* IOSSettingsAndToolsSheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51BE8E29E9D4CBB19ED201BA /* IOSSettingsAndToolsSheets.swift */; };
 		ACA3BBE5964FCFD8E758FEC6 /* ThingsbookStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3C84082FF2EA244673069F4 /* ThingsbookStore.swift */; };
 		5A054A9CCB1AD404A4FDFEB8 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = ECB7FAA10964ED5D650B0CD8 /* Assets.xcassets */; };
@@ -33,6 +34,7 @@
 		8EBCB44513428E4E4AB70638 /* IOSProjectDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "IOSProjectDetailView.swift"; path = "Sources/ThingsbookIOS/IOSProjectDetailView.swift"; sourceTree = "<group>"; };
 		FE1C7BB55508E3716F01A186 /* IOSTaskDetailSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "IOSTaskDetailSheet.swift"; path = "Sources/ThingsbookIOS/IOSTaskDetailSheet.swift"; sourceTree = "<group>"; };
 		B6756972B1CC6F940A3B4D01 /* IOSQuickCaptureSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "IOSQuickCaptureSheet.swift"; path = "Sources/ThingsbookIOS/IOSQuickCaptureSheet.swift"; sourceTree = "<group>"; };
+		179F3200E73CE490C4ADE7AC /* IOSWorkspaceInspectorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "IOSWorkspaceInspectorView.swift"; path = "Sources/ThingsbookIOS/IOSWorkspaceInspectorView.swift"; sourceTree = "<group>"; };
 		51BE8E29E9D4CBB19ED201BA /* IOSSettingsAndToolsSheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "IOSSettingsAndToolsSheets.swift"; path = "Sources/ThingsbookIOS/IOSSettingsAndToolsSheets.swift"; sourceTree = "<group>"; };
 		E3C84082FF2EA244673069F4 /* ThingsbookStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ThingsbookStore.swift"; path = "../macos/Sources/ThingsbookMac/State/ThingsbookStore.swift"; sourceTree = "<group>"; };
 		ECB7FAA10964ED5D650B0CD8 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; name = "Assets.xcassets"; path = "Resources/Assets.xcassets"; sourceTree = "<group>"; };
@@ -71,6 +73,7 @@
 				8EBCB44513428E4E4AB70638 /* IOSProjectDetailView.swift */,
 				FE1C7BB55508E3716F01A186 /* IOSTaskDetailSheet.swift */,
 				B6756972B1CC6F940A3B4D01 /* IOSQuickCaptureSheet.swift */,
+				179F3200E73CE490C4ADE7AC /* IOSWorkspaceInspectorView.swift */,
 				51BE8E29E9D4CBB19ED201BA /* IOSSettingsAndToolsSheets.swift */,
 				E3C84082FF2EA244673069F4 /* ThingsbookStore.swift */,
 			);
@@ -183,6 +186,7 @@
 				0EBF0C245761216B5BC814EB /* IOSProjectDetailView.swift in Sources */,
 				DB4C8A7712836C54D59C9EEE /* IOSTaskDetailSheet.swift in Sources */,
 				22439DD12BFA5076FB874DD1 /* IOSQuickCaptureSheet.swift in Sources */,
+				A59A8DDDFB94020FA9FE6BD3 /* IOSWorkspaceInspectorView.swift in Sources */,
 				C966276C5DEC828EB91F9F02 /* IOSSettingsAndToolsSheets.swift in Sources */,
 				ACA3BBE5964FCFD8E758FEC6 /* ThingsbookStore.swift in Sources */,
 			);
@@ -226,7 +230,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 148;
+				CURRENT_PROJECT_VERSION = 149;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Resources/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -234,7 +238,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 3.11.0;
+				MARKETING_VERSION = 3.12.0;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-lsqlite3",
@@ -256,7 +260,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 148;
+				CURRENT_PROJECT_VERSION = 149;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Resources/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -264,7 +268,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 3.11.0;
+				MARKETING_VERSION = 3.12.0;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-lsqlite3",

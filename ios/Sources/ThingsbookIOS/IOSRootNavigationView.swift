@@ -1,29 +1,67 @@
 import SwiftUI
 import ThingsbookCore
+import UIKit
 
 struct IOSRootNavigationView: View {
     @ObservedObject var store: ThingsbookStore
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.openWindow) private var openWindow
 
     @State private var navPath: [NavigationDestination] = []
-    @State private var splitSelection: NavigationDestination? = .smartView(.today)
     @State private var searchText = ""
-    @State private var editingTask: TaskItem?
+    @State private var sheetEditingTask: TaskItem?
+    @State private var inspectorSelectedTaskId: String?
     @State private var isQuickCaptureOpen = false
     @State private var quickCaptureTarget: NavigationDestination?
     @State private var collapsedAreaIds: Set<String> = []
     @State private var isManageTagsPresented = false
+    @State private var isSidebarDrawerPresented = false
+
+    private var isPadDevice: Bool {
+        UIDevice.current.userInterfaceIdiom == .pad
+    }
 
     var body: some View {
-        Group {
-            if horizontalSizeClass == .regular {
-                iPadSplitLayout
-            } else {
-                iPhoneHubStackLayout
+        GeometryReader { geo in
+            let layout = IOSAdaptivePostureEngine.resolveGeometry(
+                windowSize: geo.size,
+                isPadIdiom: isPadDevice,
+                isSidebarVisible: store.preferences.sidebarVisible,
+                isInspectorVisible: store.isInspectorVisible
+            )
+
+            Group {
+                switch layout.posture {
+                case .compactPhone:
+                    compactPhoneHubLayout
+                case .duoFoldableBook:
+                    duoFoldableBookLayout(layout: layout)
+                case .duoFoldableTabletop:
+                    duoFoldableTabletopLayout(layout: layout, totalHeight: geo.size.height)
+                case .iPadSplitTwoColumn, .iPadDesktopThreeColumn:
+                    iPadMultiColumnWorkspaceLayout(layout: layout)
+                }
             }
         }
-        .sheet(item: $editingTask) { task in
+        .sheet(item: $sheetEditingTask) { task in
             IOSTaskDetailSheet(store: store, initialTask: task)
+        }
+        .sheet(isPresented: $isSidebarDrawerPresented) {
+            NavigationStack {
+                hubSidebarList(isCompactPhone: false, onPickedDestination: { dest in
+                    store.selectedDestination = dest
+                    isSidebarDrawerPresented = false
+                })
+                .navigationTitle("Thingsbook")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(store.tr("action_done")) {
+                            isSidebarDrawerPresented = false
+                        }
+                    }
+                }
+            }
+            .presentationDetents([.medium, .large])
         }
         .sheet(isPresented: $isQuickCaptureOpen) {
             IOSQuickCaptureSheet(
@@ -72,12 +110,12 @@ struct IOSRootNavigationView: View {
         }
     }
 
-    // MARK: - iPhone NavigationStack Hub + Detail + Magic Plus
+    // MARK: - 1. Folded iPhone Cover / Slide Over (< 600pt)
 
-    private var iPhoneHubStackLayout: some View {
+    private var compactPhoneHubLayout: some View {
         ZStack(alignment: .bottomTrailing) {
             NavigationStack(path: $navPath) {
-                hubSidebarList(isCompactPhone: true)
+                hubSidebarList(isCompactPhone: true, onPickedDestination: nil)
                     .navigationTitle("Thingsbook")
                     .searchable(text: $searchText, prompt: store.tr("quick_find_placeholder"))
                     .toolbar {
@@ -85,64 +123,17 @@ struct IOSRootNavigationView: View {
                             syncStatusToolbarButton
                         }
                         ToolbarItemGroup(placement: .topBarTrailing) {
-                            Button {
-                                IOSHaptics.lightTap()
-                                store.geminiInitialTab = .brainDump
-                                store.isGeminiSheetPresented = true
-                            } label: {
-                                Image(systemName: "sparkles")
-                                    .foregroundStyle(IOSPalette.accentBlue)
-                            }
-
-                            Menu {
-                                Button {
-                                    store.newProjectDefaultAreaId = nil
-                                    store.isNewProjectSheetPresented = true
-                                } label: {
-                                    Label(store.tr("entity_new_project"), systemImage: "plus.circle")
-                                }
-
-                                Button {
-                                    store.isNewAreaSheetPresented = true
-                                } label: {
-                                    Label(store.tr("entity_new_area"), systemImage: "archivebox")
-                                }
-
-                                Button {
-                                    store.isTemplatesSheetPresented = true
-                                } label: {
-                                    Label(store.tr("v2_templates_title"), systemImage: "square.on.square")
-                                }
-
-                                Button {
-                                    store.isWeeklyReviewPresented = true
-                                } label: {
-                                    Label(store.tr("v2_weekly_review_title"), systemImage: "checkmark.seal")
-                                }
-
-                                Button {
-                                    isManageTagsPresented = true
-                                } label: {
-                                    Label(store.tr("entity_tags"), systemImage: "tag")
-                                }
-
-                                Divider()
-
-                                Button {
-                                    store.isSettingsPresented = true
-                                } label: {
-                                    Label(store.tr("settings_title"), systemImage: "gearshape")
-                                }
-                            } label: {
-                                Image(systemName: "ellipsis.circle")
-                            }
+                            workspaceOverflowMenu(includeSidebarToggle: false, includeInspectorToggle: false)
                         }
                     }
                     .navigationDestination(for: NavigationDestination.self) { destination in
-                        destinationDetailView(for: destination)
-                            .onAppear {
-                                store.selectedDestination = destination
-                            }
+                        destinationDetailView(
+                            for: destination,
+                            openTasksInlineInInspector: false
+                        )
+                        .onAppear {
+                            store.selectedDestination = destination
+                        }
                     }
             }
 
@@ -152,12 +143,151 @@ struct IOSRootNavigationView: View {
         }
     }
 
-    // MARK: - iPad Split View
+    // MARK: - 2. Unfolded iPhone Duo Book Posture (Crease-Aligned 50/50 Dual-Leaf)
 
-    private var iPadSplitLayout: some View {
-        ZStack(alignment: .bottomTrailing) {
-            NavigationSplitView {
-                hubSidebarList(isCompactPhone: false)
+    private func duoFoldableBookLayout(layout: IOSResolvedWorkspaceGeometry) -> some View {
+        ZStack(alignment: .bottomLeading) {
+            HStack(spacing: 0) {
+                if layout.showPersistentSidebar {
+                    NavigationStack {
+                        hubSidebarList(isCompactPhone: false, onPickedDestination: { dest in
+                            store.selectedDestination = dest
+                        })
+                        .navigationTitle("Thingsbook")
+                        .searchable(text: $searchText, prompt: store.tr("quick_find_placeholder"))
+                        .toolbar {
+                            ToolbarItem(placement: .topBarLeading) { syncStatusToolbarButton }
+                            ToolbarItem(placement: .topBarTrailing) {
+                                Button {
+                                    store.toggleInspector()
+                                } label: {
+                                    Image(systemName: "sidebar.trailing")
+                                }
+                            }
+                        }
+                    }
+                    .frame(width: layout.sidebarWidth)
+
+                    duoCreaseSafeGutter(width: layout.hingeSafeGutterWidth)
+                }
+
+                // Left Book Leaf (or Right Leaf if Sidebar is shown instead of Inspector)
+                NavigationStack {
+                    destinationDetailView(
+                        for: store.selectedDestination,
+                        openTasksInlineInInspector: layout.shouldOpenTaskInlineInInspector
+                    )
+                    .toolbar {
+                        ToolbarItemGroup(placement: .topBarLeading) {
+                            if !layout.showPersistentSidebar {
+                                Button {
+                                    IOSHaptics.lightTap()
+                                    isSidebarDrawerPresented = true
+                                } label: {
+                                    Image(systemName: "sidebar.left")
+                                }
+                                .hoverEffect(.highlight)
+                            }
+                            syncStatusToolbarButton
+                        }
+                        ToolbarItemGroup(placement: .topBarTrailing) {
+                            Button {
+                                withAnimation(.snappy(duration: 0.22)) {
+                                    store.toggleInspector()
+                                }
+                            } label: {
+                                Image(systemName: "sidebar.trailing")
+                                    .foregroundStyle(layout.showSideBySideInspector ? IOSPalette.accentBlue : .primary)
+                            }
+                            .hoverEffect(.highlight)
+
+                            workspaceOverflowMenu(includeSidebarToggle: false, includeInspectorToggle: false)
+                        }
+                    }
+                }
+                .frame(width: layout.leftCanvasWidth)
+
+                if layout.showSideBySideInspector {
+                    duoCreaseSafeGutter(width: layout.hingeSafeGutterWidth)
+
+                    // Right Book Leaf: Live Workspace Inspector & Task Editor
+                    IOSWorkspaceInspectorView(
+                        store: store,
+                        selectedInspectorTaskId: $inspectorSelectedTaskId,
+                        onCloseInspector: {
+                            withAnimation(.snappy(duration: 0.22)) {
+                                store.toggleInspector()
+                            }
+                        }
+                    )
+                    .frame(width: layout.inspectorWidth)
+                }
+            }
+
+            magicPlusFloatingButton(currentDestination: store.selectedDestination)
+                .padding(.leading, max(20, layout.leftCanvasWidth - 76))
+                .padding(.bottom, 22)
+        }
+    }
+
+    // MARK: - 3. Half-Opened iPhone Duo Tabletop Posture (Top Overview / Bottom List)
+
+    private func duoFoldableTabletopLayout(layout: IOSResolvedWorkspaceGeometry, totalHeight: CGFloat) -> some View {
+        let topH = floor(totalHeight * 0.46)
+        return VStack(spacing: 0) {
+            if layout.showSideBySideInspector {
+                IOSWorkspaceInspectorView(
+                    store: store,
+                    selectedInspectorTaskId: $inspectorSelectedTaskId,
+                    onCloseInspector: { store.toggleInspector() }
+                )
+                .frame(height: topH)
+
+                Rectangle()
+                    .fill(Color.primary.opacity(0.10))
+                    .frame(height: 8)
+            }
+
+            ZStack(alignment: .bottomTrailing) {
+                NavigationStack {
+                    destinationDetailView(
+                        for: store.selectedDestination,
+                        openTasksInlineInInspector: layout.shouldOpenTaskInlineInInspector
+                    )
+                    .toolbar {
+                        ToolbarItem(placement: .topBarLeading) {
+                            Button {
+                                isSidebarDrawerPresented = true
+                            } label: {
+                                Image(systemName: "sidebar.left")
+                            }
+                        }
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button {
+                                store.toggleInspector()
+                            } label: {
+                                Image(systemName: "rectangle.split.1x2")
+                            }
+                        }
+                    }
+                }
+
+                magicPlusFloatingButton(currentDestination: store.selectedDestination)
+                    .padding(.trailing, 20)
+                    .padding(.bottom, 16)
+            }
+        }
+    }
+
+    // MARK: - 4. Full iPadOS 2-Column Split View & 3-Column Desktop Pro Workspace
+
+    private func iPadMultiColumnWorkspaceLayout(layout: IOSResolvedWorkspaceGeometry) -> some View {
+        HStack(spacing: 0) {
+            if layout.showPersistentSidebar {
+                NavigationStack {
+                    hubSidebarList(isCompactPhone: false, onPickedDestination: { dest in
+                        store.selectedDestination = dest
+                    })
                     .navigationTitle("Thingsbook")
                     .searchable(text: $searchText, prompt: store.tr("quick_find_placeholder"))
                     .toolbar {
@@ -165,41 +295,112 @@ struct IOSRootNavigationView: View {
                             syncStatusToolbarButton
                         }
                         ToolbarItem(placement: .topBarTrailing) {
-                            HStack(spacing: 12) {
-                                Button {
-                                    store.isGeminiSheetPresented = true
-                                } label: {
-                                    Image(systemName: "sparkles")
+                            Button {
+                                withAnimation(.snappy(duration: 0.22)) {
+                                    store.preferences.sidebarVisible.toggle()
                                 }
-                                Button {
-                                    store.isSettingsPresented = true
-                                } label: {
-                                    Image(systemName: "gearshape")
-                                }
+                            } label: {
+                                Image(systemName: "sidebar.left")
                             }
+                            .hoverEffect(.highlight)
                         }
                     }
-            } detail: {
-                NavigationStack {
-                    destinationDetailView(for: splitSelection ?? store.selectedDestination)
                 }
-            }
-            .onChange(of: splitSelection) { _, newValue in
-                if let newValue {
-                    store.selectedDestination = newValue
-                }
+                .frame(width: layout.sidebarWidth)
+
+                Divider()
             }
 
-            magicPlusFloatingButton(currentDestination: splitSelection ?? store.selectedDestination)
-                .padding(.trailing, 26)
-                .padding(.bottom, 26)
+            // Center Canvas
+            ZStack(alignment: .bottomTrailing) {
+                NavigationStack {
+                    destinationDetailView(
+                        for: store.selectedDestination,
+                        openTasksInlineInInspector: layout.shouldOpenTaskInlineInInspector
+                    )
+                    .toolbar {
+                        ToolbarItemGroup(placement: .topBarLeading) {
+                            if !layout.showPersistentSidebar {
+                                Button {
+                                    if layout.autoCollapsedSidebarForInspector {
+                                        isSidebarDrawerPresented = true
+                                    } else {
+                                        withAnimation(.snappy(duration: 0.22)) {
+                                            store.preferences.sidebarVisible = true
+                                        }
+                                    }
+                                } label: {
+                                    Image(systemName: "sidebar.left")
+                                }
+                                .hoverEffect(.highlight)
+                            }
+                        }
+                        ToolbarItemGroup(placement: .topBarTrailing) {
+                            Button {
+                                store.geminiInitialTab = .brainDump
+                                store.isGeminiSheetPresented = true
+                            } label: {
+                                Image(systemName: "sparkles")
+                                    .foregroundStyle(IOSPalette.accentBlue)
+                            }
+                            .hoverEffect(.highlight)
+
+                            Button {
+                                withAnimation(.snappy(duration: 0.22)) {
+                                    store.toggleInspector()
+                                }
+                            } label: {
+                                Image(systemName: "sidebar.trailing")
+                                    .foregroundStyle(layout.showSideBySideInspector ? IOSPalette.accentBlue : .primary)
+                            }
+                            .hoverEffect(.highlight)
+
+                            workspaceOverflowMenu(includeSidebarToggle: false, includeInspectorToggle: false)
+                        }
+                    }
+                }
+
+                magicPlusFloatingButton(currentDestination: store.selectedDestination)
+                    .padding(.trailing, 24)
+                    .padding(.bottom, 24)
+            }
+            .frame(width: layout.leftCanvasWidth)
+
+            if layout.showSideBySideInspector {
+                Divider()
+
+                IOSWorkspaceInspectorView(
+                    store: store,
+                    selectedInspectorTaskId: $inspectorSelectedTaskId,
+                    onCloseInspector: {
+                        withAnimation(.snappy(duration: 0.22)) {
+                            store.toggleInspector()
+                        }
+                    }
+                )
+                .frame(width: layout.inspectorWidth)
+            }
         }
     }
 
-    // MARK: - Sidebar / Home Hub List
+    private func duoCreaseSafeGutter(width: CGFloat) -> some View {
+        ZStack {
+            Rectangle()
+                .fill(Color(uiColor: .secondarySystemBackground))
+            Capsule()
+                .fill(Color.secondary.opacity(0.28))
+                .frame(width: 3, height: 42)
+        }
+        .frame(width: max(1, width))
+    }
+
+    // MARK: - Shared Sidebar / Hub List (with Drag-Drop & Open in New Window)
 
     @ViewBuilder
-    private func hubSidebarList(isCompactPhone: Bool) -> some View {
+    private func hubSidebarList(
+        isCompactPhone: Bool,
+        onPickedDestination: ((NavigationDestination) -> Void)?
+    ) -> some View {
         List {
             if !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 searchResultsSections(isCompactPhone: isCompactPhone)
@@ -231,19 +432,19 @@ struct IOSRootNavigationView: View {
                 }
 
                 Section {
-                    smartListRow(.inbox, count: store.inboxTasks.count, isCompactPhone: isCompactPhone)
-                    smartListRow(.today, count: store.todayTotalBadgeCount, isCompactPhone: isCompactPhone)
-                    smartListRow(.upcoming, count: store.upcomingTasks.count, isCompactPhone: isCompactPhone)
-                    smartListRow(.anytime, count: store.anytimeTasks.count, isCompactPhone: isCompactPhone)
-                    smartListRow(.someday, count: store.somedayTasks.count, isCompactPhone: isCompactPhone)
-                    smartListRow(.logbook, count: 0, isCompactPhone: isCompactPhone)
-                    smartListRow(.trash, count: store.trashedTasks.count + store.trashedProjects.count, isCompactPhone: isCompactPhone)
+                    smartListRow(.inbox, count: store.inboxTasks.count, isCompactPhone: isCompactPhone, onPicked: onPickedDestination)
+                    smartListRow(.today, count: store.todayTotalBadgeCount, isCompactPhone: isCompactPhone, onPicked: onPickedDestination)
+                    smartListRow(.upcoming, count: store.upcomingTasks.count, isCompactPhone: isCompactPhone, onPicked: onPickedDestination)
+                    smartListRow(.anytime, count: store.anytimeTasks.count, isCompactPhone: isCompactPhone, onPicked: onPickedDestination)
+                    smartListRow(.someday, count: store.somedayTasks.count, isCompactPhone: isCompactPhone, onPicked: onPickedDestination)
+                    smartListRow(.logbook, count: 0, isCompactPhone: isCompactPhone, onPicked: onPickedDestination)
+                    smartListRow(.trash, count: store.trashedTasks.count + store.trashedProjects.count, isCompactPhone: isCompactPhone, onPicked: onPickedDestination)
                 }
 
                 if store.showPerspectivesInSidebar || !store.sortedPerspectives.isEmpty {
                     Section {
                         ForEach(store.sortedPerspectives) { persp in
-                            hubDestinationLink(.perspective(persp.id), isCompactPhone: isCompactPhone) {
+                            hubDestinationLink(.perspective(persp.id), isCompactPhone: isCompactPhone, onPicked: onPickedDestination) {
                                 HStack(spacing: 12) {
                                     Image(systemName: "line.3.horizontal.decrease.circle.fill")
                                         .font(.system(size: 18))
@@ -260,11 +461,13 @@ struct IOSRootNavigationView: View {
                                     }
                                 }
                             }
-                            .swipeActions(edge: .trailing) {
-                                Button(role: .destructive) {
-                                    store.deletePerspective(persp.id)
-                                } label: {
-                                    Label(store.tr("action_delete"), systemImage: "trash")
+                            .contextMenu {
+                                if isPadDevice {
+                                    Button {
+                                        openWindow(id: "workspace", value: SecondaryWorkspaceWindowSeed(destination: .perspective(persp.id)))
+                                    } label: {
+                                        Label(store.tr("macos_open_in_new_window"), systemImage: "macwindow.badge.plus")
+                                    }
                                 }
                                 Button {
                                     store.editingPerspective = persp
@@ -272,7 +475,11 @@ struct IOSRootNavigationView: View {
                                 } label: {
                                     Label(store.tr("action_save"), systemImage: "pencil")
                                 }
-                                .tint(IOSPalette.accentBlue)
+                                Button(role: .destructive) {
+                                    store.deletePerspective(persp.id)
+                                } label: {
+                                    Label(store.tr("action_delete"), systemImage: "trash")
+                                }
                             }
                         }
 
@@ -292,7 +499,7 @@ struct IOSRootNavigationView: View {
                 if !store.standaloneActiveProjects.isEmpty {
                     Section {
                         ForEach(store.standaloneActiveProjects) { project in
-                            projectHubRow(project, isCompactPhone: isCompactPhone)
+                            projectHubRow(project, isCompactPhone: isCompactPhone, onPicked: onPickedDestination)
                         }
                     } header: {
                         HStack {
@@ -311,7 +518,7 @@ struct IOSRootNavigationView: View {
 
                 ForEach(store.areas) { area in
                     Section {
-                        hubDestinationLink(.area(area.id), isCompactPhone: isCompactPhone) {
+                        hubDestinationLink(.area(area.id), isCompactPhone: isCompactPhone, onPicked: onPickedDestination) {
                             HStack(spacing: 10) {
                                 Image(systemName: "archivebox.fill")
                                     .font(.system(size: 16, weight: .semibold))
@@ -333,7 +540,17 @@ struct IOSRootNavigationView: View {
                                 }
                             }
                         }
+                        .dropDestination(for: String.self) { payloads, _ in
+                            store.dropTasks(payloads, onto: .area(area.id))
+                        }
                         .contextMenu {
+                            if isPadDevice {
+                                Button {
+                                    openWindow(id: "workspace", value: SecondaryWorkspaceWindowSeed(destination: .area(area.id)))
+                                } label: {
+                                    Label(store.tr("macos_open_in_new_window"), systemImage: "macwindow.badge.plus")
+                                }
+                            }
                             Button {
                                 store.newProjectDefaultAreaId = area.id
                                 store.isNewProjectSheetPresented = true
@@ -356,7 +573,7 @@ struct IOSRootNavigationView: View {
 
                         if !collapsedAreaIds.contains(area.id) {
                             ForEach(store.projectsForArea(area.id)) { project in
-                                projectHubRow(project, isCompactPhone: isCompactPhone)
+                                projectHubRow(project, isCompactPhone: isCompactPhone, onPicked: onPickedDestination)
                                     .padding(.leading, 8)
                             }
                         }
@@ -418,7 +635,7 @@ struct IOSRootNavigationView: View {
         if !result.projects.isEmpty {
             Section(store.tr("entity_projects")) {
                 ForEach(result.projects) { project in
-                    projectHubRow(project, isCompactPhone: isCompactPhone)
+                    projectHubRow(project, isCompactPhone: isCompactPhone, onPicked: nil)
                 }
             }
         }
@@ -432,7 +649,10 @@ struct IOSRootNavigationView: View {
                         store: store,
                         task: task,
                         showProjectSubtitle: true,
-                        onTap: { editingTask = task }
+                        isSelectedInInspector: inspectorSelectedTaskId == task.id && !isCompactPhone,
+                        onTap: {
+                            handleTaskActivated(task, openInline: !isCompactPhone && store.isInspectorVisible)
+                        }
                     )
                 }
             }
@@ -440,8 +660,14 @@ struct IOSRootNavigationView: View {
     }
 
     @ViewBuilder
-    private func smartListRow(_ smart: SmartView, count: Int, isCompactPhone: Bool) -> some View {
-        hubDestinationLink(.smartView(smart), isCompactPhone: isCompactPhone) {
+    private func smartListRow(
+        _ smart: SmartView,
+        count: Int,
+        isCompactPhone: Bool,
+        onPicked: ((NavigationDestination) -> Void)?
+    ) -> some View {
+        let dest = NavigationDestination.smartView(smart)
+        hubDestinationLink(dest, isCompactPhone: isCompactPhone, onPicked: onPicked) {
             HStack(spacing: 12) {
                 Image(systemName: smart.sfSymbol)
                     .font(.system(size: 18, weight: .semibold))
@@ -461,11 +687,28 @@ struct IOSRootNavigationView: View {
             }
             .padding(.vertical, 2)
         }
+        .dropDestination(for: String.self) { payloads, _ in
+            store.dropTasks(payloads, onto: dest)
+        }
+        .contextMenu {
+            if isPadDevice {
+                Button {
+                    openWindow(id: "workspace", value: SecondaryWorkspaceWindowSeed(destination: dest))
+                } label: {
+                    Label(store.tr("macos_open_in_new_window"), systemImage: "macwindow.badge.plus")
+                }
+            }
+        }
     }
 
     @ViewBuilder
-    private func projectHubRow(_ project: Project, isCompactPhone: Bool) -> some View {
-        hubDestinationLink(.project(project.id), isCompactPhone: isCompactPhone) {
+    private func projectHubRow(
+        _ project: Project,
+        isCompactPhone: Bool,
+        onPicked: ((NavigationDestination) -> Void)?
+    ) -> some View {
+        let dest = NavigationDestination.project(project.id)
+        hubDestinationLink(dest, isCompactPhone: isCompactPhone, onPicked: onPicked) {
             HStack(spacing: 11) {
                 IOSProjectProgressRing(
                     progress: project.progress,
@@ -490,7 +733,17 @@ struct IOSRootNavigationView: View {
             }
             .padding(.vertical, 1)
         }
+        .dropDestination(for: String.self) { payloads, _ in
+            store.dropTasks(payloads, onto: dest)
+        }
         .contextMenu {
+            if isPadDevice {
+                Button {
+                    openWindow(id: "workspace", value: SecondaryWorkspaceWindowSeed(destination: dest))
+                } label: {
+                    Label(store.tr("macos_open_in_new_window"), systemImage: "macwindow.badge.plus")
+                }
+            }
             Button {
                 store.editingProject = project
             } label: {
@@ -503,7 +756,7 @@ struct IOSRootNavigationView: View {
                     if isCompactPhone {
                         navPath = [.project(copy.id)]
                     } else {
-                        splitSelection = .project(copy.id)
+                        store.selectedDestination = .project(copy.id)
                     }
                 }
             } label: {
@@ -526,6 +779,7 @@ struct IOSRootNavigationView: View {
     private func hubDestinationLink<LabelView: View>(
         _ destination: NavigationDestination,
         isCompactPhone: Bool,
+        onPicked: ((NavigationDestination) -> Void)?,
         @ViewBuilder label: () -> LabelView
     ) -> some View {
         if isCompactPhone {
@@ -534,14 +788,20 @@ struct IOSRootNavigationView: View {
             }
         } else {
             Button {
-                splitSelection = destination
+                IOSHaptics.selectionChanged()
+                if let onPicked {
+                    onPicked(destination)
+                } else {
+                    store.selectedDestination = destination
+                }
             } label: {
                 label()
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .hoverEffect(.highlight)
             .listRowBackground(
-                splitSelection == destination
+                store.selectedDestination == destination
                     ? IOSPalette.accentBlue.opacity(0.14)
                     : Color.clear
             )
@@ -549,16 +809,23 @@ struct IOSRootNavigationView: View {
     }
 
     @ViewBuilder
-    private func destinationDetailView(for destination: NavigationDestination) -> some View {
+    private func destinationDetailView(
+        for destination: NavigationDestination,
+        openTasksInlineInInspector: Bool
+    ) -> some View {
+        let onSelect: (TaskItem) -> Void = { task in
+            handleTaskActivated(task, openInline: openTasksInlineInInspector)
+        }
         switch destination {
         case .smartView(let smart):
             IOSSmartListDetailView(
                 store: store,
                 smartView: smart,
-                onSelectTask: { editingTask = $0 },
+                selectedInspectorTaskId: openTasksInlineInInspector ? inspectorSelectedTaskId : nil,
+                onSelectTask: onSelect,
                 onNavigateToProject: { pid in
-                    if horizontalSizeClass == .regular {
-                        splitSelection = .project(pid)
+                    if openTasksInlineInInspector || isPadDevice {
+                        store.selectedDestination = .project(pid)
                     } else {
                         navPath.append(.project(pid))
                     }
@@ -568,16 +835,16 @@ struct IOSRootNavigationView: View {
             IOSProjectDetailView(
                 store: store,
                 projectId: projectId,
-                onSelectTask: { editingTask = $0 }
+                onSelectTask: onSelect
             )
         case .area(let areaId):
             IOSAreaDetailView(
                 store: store,
                 areaId: areaId,
-                onSelectTask: { editingTask = $0 },
+                onSelectTask: onSelect,
                 onSelectProject: { pid in
-                    if horizontalSizeClass == .regular {
-                        splitSelection = .project(pid)
+                    if openTasksInlineInInspector || isPadDevice {
+                        store.selectedDestination = .project(pid)
                     } else {
                         navPath.append(.project(pid))
                     }
@@ -587,9 +854,77 @@ struct IOSRootNavigationView: View {
             IOSPerspectiveDetailView(
                 store: store,
                 perspectiveId: perspId,
-                onSelectTask: { editingTask = $0 }
+                onSelectTask: onSelect
             )
         }
+    }
+
+    private func handleTaskActivated(_ task: TaskItem, openInline: Bool) {
+        store.selectedTaskIds = [task.id]
+        store.lastSelectedTaskId = task.id
+        if openInline {
+            IOSHaptics.selectionChanged()
+            withAnimation(.snappy(duration: 0.2)) {
+                inspectorSelectedTaskId = task.id
+            }
+        } else {
+            sheetEditingTask = task
+        }
+    }
+
+    private func workspaceOverflowMenu(includeSidebarToggle: Bool, includeInspectorToggle: Bool) -> some View {
+        Menu {
+            if isPadDevice {
+                Button {
+                    openWindow(id: "workspace", value: SecondaryWorkspaceWindowSeed(destination: store.selectedDestination))
+                } label: {
+                    Label(store.tr("macos_open_in_new_window"), systemImage: "macwindow.badge.plus")
+                }
+                Divider()
+            }
+
+            Button {
+                store.newProjectDefaultAreaId = nil
+                store.isNewProjectSheetPresented = true
+            } label: {
+                Label(store.tr("entity_new_project"), systemImage: "plus.circle")
+            }
+
+            Button {
+                store.isNewAreaSheetPresented = true
+            } label: {
+                Label(store.tr("entity_new_area"), systemImage: "archivebox")
+            }
+
+            Button {
+                store.isTemplatesSheetPresented = true
+            } label: {
+                Label(store.tr("v2_templates_title"), systemImage: "square.on.square")
+            }
+
+            Button {
+                store.isWeeklyReviewPresented = true
+            } label: {
+                Label(store.tr("v2_weekly_review_title"), systemImage: "checkmark.seal")
+            }
+
+            Button {
+                isManageTagsPresented = true
+            } label: {
+                Label(store.tr("entity_tags"), systemImage: "tag")
+            }
+
+            Divider()
+
+            Button {
+                store.isSettingsPresented = true
+            } label: {
+                Label(store.tr("settings_title"), systemImage: "gearshape")
+            }
+        } label: {
+            Image(systemName: "ellipsis.circle")
+        }
+        .hoverEffect(.highlight)
     }
 
     private var syncStatusToolbarButton: some View {
@@ -616,6 +951,7 @@ struct IOSRootNavigationView: View {
                 }
             }
         }
+        .hoverEffect(.highlight)
     }
 
     private func magicPlusFloatingButton(currentDestination: NavigationDestination?) -> some View {
@@ -640,6 +976,7 @@ struct IOSRootNavigationView: View {
                         .shadow(color: IOSPalette.accentBlue.opacity(0.42), radius: 12, x: 0, y: 6)
                 )
         }
+        .hoverEffect(.lift)
         .accessibilityLabel(store.tr("entity_new_todo"))
     }
 }

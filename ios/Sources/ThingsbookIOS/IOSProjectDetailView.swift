@@ -471,6 +471,13 @@ struct IOSProjectDetailView: View {
                         .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
                 )
         )
+        .dropDestination(for: String.self) { payloads, _ in
+            store.dropTasksIntoProjectSection(
+                payloads,
+                projectId: project.id,
+                headingId: heading?.id
+            )
+        }
     }
 
     // MARK: - 3. Gantt Roadmap Mode

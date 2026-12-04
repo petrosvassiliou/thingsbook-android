@@ -4,6 +4,7 @@ import ThingsbookCore
 struct IOSSmartListDetailView: View {
     @ObservedObject var store: ThingsbookStore
     let smartView: SmartView
+    var selectedInspectorTaskId: String? = nil
     let onSelectTask: (TaskItem) -> Void
     let onNavigateToProject: (String) -> Void
 
@@ -287,7 +288,12 @@ struct IOSSmartListDetailView: View {
                 if !pinned.isEmpty {
                     Section(store.tr("v25_pinned_badge")) {
                         ForEach(pinned) { task in
-                            IOSTaskRowView(store: store, task: task, onTap: { onSelectTask(task) })
+                            IOSTaskRowView(
+                                store: store,
+                                task: task,
+                                isSelectedInInspector: selectedInspectorTaskId == task.id,
+                                onTap: { onSelectTask(task) }
+                            )
                         }
                     }
                 }
@@ -297,7 +303,12 @@ struct IOSSmartListDetailView: View {
                 } else if !unpinned.isEmpty {
                     Section(store.tr("view_today")) {
                         ForEach(unpinned) { task in
-                            IOSTaskRowView(store: store, task: task, onTap: { onSelectTask(task) })
+                            IOSTaskRowView(
+                                store: store,
+                                task: task,
+                                isSelectedInInspector: selectedInspectorTaskId == task.id,
+                                onTap: { onSelectTask(task) }
+                            )
                         }
                     }
                 }
@@ -305,7 +316,12 @@ struct IOSSmartListDetailView: View {
                 if !eveningTasks.isEmpty {
                     Section {
                         ForEach(eveningTasks) { task in
-                            IOSTaskRowView(store: store, task: task, onTap: { onSelectTask(task) })
+                            IOSTaskRowView(
+                                store: store,
+                                task: task,
+                                isSelectedInInspector: selectedInspectorTaskId == task.id,
+                                onTap: { onSelectTask(task) }
+                            )
                         }
                     } header: {
                         Label(store.tr("view_this_evening"), systemImage: "moon.stars.fill")
@@ -567,6 +583,7 @@ struct IOSSmartListDetailView: View {
                         store: store,
                         task: task,
                         showWhenBadge: showWhenBadge,
+                        isSelectedInInspector: selectedInspectorTaskId == task.id,
                         onTap: { onSelectTask(task) }
                     )
                 }

@@ -7,70 +7,210 @@ import UIKit
 
 @main
 struct ThingsbookIOSApp: App {
-    @StateObject private var store = ThingsbookStore()
+    @StateObject private var primaryStore = ThingsbookStore()
 
     var body: some Scene {
         WindowGroup {
-            ZStack {
-                IOSRootNavigationView(store: store)
-                    .preferredColorScheme(store.resolvedColorScheme)
-                    .onAppear {
-                        store.applyThemeModeToApp()
-                        store.wakeSyncOnInteractiveSurfaceAppear()
-                    }
-                    .onOpenURL { url in
-                        store.handleDeepLink(url)
-                    }
-                    .onContinueUserActivity(CSSearchableItemActionType) { activity in
-                        if let rawId = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String,
-                           let target = MacSpotlightIndexService.parseIdentifier(rawId) {
-                            store.navigateToSpotlightTarget(target)
-                        }
-                    }
+            IOSWindowSceneShell(store: primaryStore)
+        }
+        .commands {
+            IOSPadCommandMenus(store: primaryStore)
+        }
 
-                VStack(spacing: 10) {
-                    if let timer = store.focusTimer {
-                        IOSFocusTimerBanner(store: store, timer: timer)
-                            .padding(.horizontal, 14)
-                            .transition(.move(edge: .top).combined(with: .opacity))
+        WindowGroup(id: "workspace", for: SecondaryWorkspaceWindowSeed.self) { $seed in
+            IOSSecondaryWindowHost(
+                primaryStore: primaryStore,
+                initialDestination: seed?.destination ?? .smartView(.today)
+            )
+        }
+        .commands {
+            IOSPadCommandMenus(store: primaryStore)
+        }
+    }
+}
+
+private struct IOSSecondaryWindowHost: View {
+    let primaryStore: ThingsbookStore
+    let initialDestination: NavigationDestination
+    @StateObject private var secondaryStore: ThingsbookStore
+
+    init(primaryStore: ThingsbookStore, initialDestination: NavigationDestination) {
+        self.primaryStore = primaryStore
+        self.initialDestination = initialDestination
+        _secondaryStore = StateObject(
+            wrappedValue: ThingsbookStore(
+                sharingCoreFrom: primaryStore,
+                initialDestination: initialDestination
+            )
+        )
+    }
+
+    var body: some View {
+        IOSWindowSceneShell(store: secondaryStore)
+    }
+}
+
+struct IOSWindowSceneShell: View {
+    @ObservedObject var store: ThingsbookStore
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        ZStack {
+            IOSRootNavigationView(store: store)
+                .preferredColorScheme(store.resolvedColorScheme)
+                .onAppear {
+                    store.openSecondaryWindowHandler = { dest in
+                        openWindow(id: "workspace", value: SecondaryWorkspaceWindowSeed(destination: dest))
                     }
-
-                    Spacer()
-
-                    if let toast = store.toastMessage {
-                        Text(toast)
-                            .font(.system(size: 13.5, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 10)
-                            .background(Capsule().fill(Color.black.opacity(0.84)))
-                            .shadow(color: .black.opacity(0.22), radius: 10, y: 4)
-                            .padding(.horizontal, 20)
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
-                    }
-
-                    if let undo = store.undoBanner {
-                        IOSUndoToastBar(store: store, banner: undo)
-                            .padding(.horizontal, 16)
-                            .padding(.bottom, 58)
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    store.applyThemeModeToApp()
+                    store.wakeSyncOnInteractiveSurfaceAppear()
+                }
+                .onOpenURL { url in
+                    store.handleDeepLink(url)
+                }
+                .onContinueUserActivity(CSSearchableItemActionType) { activity in
+                    if let rawId = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String,
+                       let target = MacSpotlightIndexService.parseIdentifier(rawId) {
+                        store.navigateToSpotlightTarget(target)
                     }
                 }
-                .animation(.spring(response: 0.30, dampingFraction: 0.86), value: store.focusTimer)
-                .animation(.spring(response: 0.28, dampingFraction: 0.86), value: store.undoBanner)
-                .animation(.easeInOut(duration: 0.22), value: store.toastMessage)
 
-                if store.isLocked {
-                    IOSPrivacyLockOverlay(store: store)
-                        .transition(.opacity)
+            VStack(spacing: 10) {
+                if let timer = store.focusTimer {
+                    IOSFocusTimerBanner(store: store, timer: timer)
+                        .padding(.horizontal, 14)
+                        .frame(maxWidth: 520)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
+
+                Spacer()
+
+                if let toast = store.toastMessage {
+                    Text(toast)
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .background(Capsule().fill(Color.black.opacity(0.84)))
+                        .shadow(color: .black.opacity(0.22), radius: 10, y: 4)
+                        .padding(.horizontal, 20)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+
+                if let undo = store.undoBanner {
+                    IOSUndoToastBar(store: store, banner: undo)
+                        .padding(.horizontal, 16)
+                        .frame(maxWidth: 520)
+                        .padding(.bottom, 58)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
-            .sheet(item: $store.previewingAttachment) { att in
-                IOSAttachmentPreviewSheet(store: store, attachment: att)
+            .animation(.spring(response: 0.30, dampingFraction: 0.86), value: store.focusTimer)
+            .animation(.spring(response: 0.28, dampingFraction: 0.86), value: store.undoBanner)
+            .animation(.easeInOut(duration: 0.22), value: store.toastMessage)
+
+            if store.isLocked {
+                IOSPrivacyLockOverlay(store: store)
+                    .transition(.opacity)
             }
-            .sheet(isPresented: $store.isBackupPasswordSheetPresented) {
-                IOSBackupUnlockPasswordSheet(store: store)
+        }
+        .sheet(item: $store.previewingAttachment) { att in
+            IOSAttachmentPreviewSheet(store: store, attachment: att)
+        }
+        .sheet(isPresented: $store.isBackupPasswordSheetPresented) {
+            IOSBackupUnlockPasswordSheet(store: store)
+        }
+    }
+}
+
+// MARK: - iPadOS Magic Keyboard & Menu Bar Commands
+
+struct IOSPadCommandMenus: Commands {
+    @ObservedObject var store: ThingsbookStore
+
+    var body: some Commands {
+        CommandGroup(after: .newItem) {
+            Button(store.tr("entity_new_todo")) {
+                store.presentQuickEntryHUD()
             }
+            .keyboardShortcut("n", modifiers: [.command])
+
+            Button(store.tr("entity_new_project")) {
+                store.newProjectDefaultAreaId = nil
+                store.isNewProjectSheetPresented = true
+            }
+            .keyboardShortcut("n", modifiers: [.command, .option])
+
+            Button(store.tr("macos_new_window")) {
+                store.openInNewWindow(store.selectedDestination)
+            }
+            .keyboardShortcut("n", modifiers: [.command, .shift])
+        }
+
+        CommandMenu("Go") {
+            Button(store.tr("view_inbox")) { store.selectedDestination = .smartView(.inbox) }
+                .keyboardShortcut("1", modifiers: [.command])
+            Button(store.tr("view_today")) { store.selectedDestination = .smartView(.today) }
+                .keyboardShortcut("2", modifiers: [.command])
+            Button(store.tr("view_upcoming")) { store.selectedDestination = .smartView(.upcoming) }
+                .keyboardShortcut("3", modifiers: [.command])
+            Button(store.tr("view_anytime")) { store.selectedDestination = .smartView(.anytime) }
+                .keyboardShortcut("4", modifiers: [.command])
+            Button(store.tr("view_someday")) { store.selectedDestination = .smartView(.someday) }
+                .keyboardShortcut("5", modifiers: [.command])
+            Button(store.tr("view_logbook")) { store.selectedDestination = .smartView(.logbook) }
+                .keyboardShortcut("6", modifiers: [.command])
+
+            Divider()
+
+            Button(store.tr("v30_inspector_toggle_tooltip")) {
+                store.toggleInspector()
+            }
+            .keyboardShortcut("i", modifiers: [.command, .option])
+
+            Button(store.tr("v2_weekly_review_title")) {
+                store.isWeeklyReviewPresented = true
+            }
+            .keyboardShortcut("r", modifiers: [.command, .shift])
+
+            Button(store.tr("gemini_hub_title")) {
+                store.isGeminiSheetPresented = true
+            }
+            .keyboardShortcut("g", modifiers: [.command, .shift])
+        }
+
+        CommandMenu(store.tr("entity_todos")) {
+            Button(store.tr("action_complete")) {
+                store.toggleSelectedTasksCompletion()
+            }
+            .keyboardShortcut("k", modifiers: [.command])
+
+            Button(store.tr("view_today")) {
+                store.scheduleSelectedTasks(.today)
+            }
+            .keyboardShortcut("t", modifiers: [.command])
+
+            Button(store.tr("view_this_evening")) {
+                store.scheduleSelectedTasks(.thisEvening)
+            }
+            .keyboardShortcut("e", modifiers: [.command])
+
+            Button(store.tr("action_duplicate_todo")) {
+                store.duplicateSelectedOrExpandedTask()
+            }
+            .keyboardShortcut("d", modifiers: [.command])
+
+            Button(store.tr("action_undo")) {
+                store.performUndo()
+            }
+            .keyboardShortcut("z", modifiers: [.command])
+
+            Divider()
+
+            Button(store.tr("settings_title")) {
+                store.isSettingsPresented = true
+            }
+            .keyboardShortcut(",", modifiers: [.command])
         }
     }
 }
@@ -106,6 +246,7 @@ struct IOSFocusTimerBanner: View {
                     .background(Circle().fill(Color.primary.opacity(0.08)))
             }
             .buttonStyle(.plain)
+            .hoverEffect(.highlight)
 
             Button {
                 IOSHaptics.lightTap()
@@ -118,6 +259,7 @@ struct IOSFocusTimerBanner: View {
                     .background(Capsule().fill(Color.primary.opacity(0.08)))
             }
             .buttonStyle(.plain)
+            .hoverEffect(.highlight)
 
             Button {
                 IOSHaptics.lightTap()
@@ -130,6 +272,7 @@ struct IOSFocusTimerBanner: View {
                     .foregroundStyle(.red)
             }
             .buttonStyle(.plain)
+            .hoverEffect(.highlight)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
@@ -163,6 +306,7 @@ struct IOSUndoToastBar: View {
                     .foregroundStyle(IOSPalette.todayStar)
             }
             .buttonStyle(.plain)
+            .hoverEffect(.highlight)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)

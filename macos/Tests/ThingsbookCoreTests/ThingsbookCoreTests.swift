@@ -410,10 +410,11 @@ final class ThingsbookCoreTests: XCTestCase {
     // MARK: - 7. v2.0.0-beta.11 AppUpdateService Beta Channel, Stable Isolation & Version Bump
 
     func testAppUpdateServiceSemanticVersioningAndBetaIsolationV181() {
-        XCTAssertEqual(AppUpdateService.currentVersion, "3.11.0")
-        XCTAssertEqual(AppUpdateService.displayVersion, "3.11.0")
-        XCTAssertEqual(AppUpdateService.currentBuildNumber, 148)
+        XCTAssertEqual(AppUpdateService.currentVersion, "3.12.0")
+        XCTAssertEqual(AppUpdateService.displayVersion, "3.12.0")
+        XCTAssertEqual(AppUpdateService.currentBuildNumber, 149)
         XCTAssertFalse(AppUpdateService.currentVersionIsPrerelease)
+        XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.12.0", current: "3.11.0"))
         XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.11.0", current: "3.10.2"))
         XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.10.2", current: "3.10.1"))
         XCTAssertTrue(AppUpdateService.isSemanticNewer(remote: "3.10.1", current: "3.10.0"))
@@ -8569,5 +8570,58 @@ final class ThingsbookCoreTests: XCTestCase {
             AppUpdateService.altStoreInstallURL(for: sampleRelease)?.scheme,
             "altstore"
         )
+
+        // v3.12.0 iPhone Duo (Foldable Book & Tabletop) + iPadOS 2/3-Column Posture Engine
+        let phoneCover = IOSAdaptivePostureEngine.resolveGeometry(
+            windowSize: CGSize(width: 393, height: 852),
+            isPadIdiom: false,
+            isSidebarVisible: true,
+            isInspectorVisible: true
+        )
+        XCTAssertEqual(phoneCover.posture, .compactPhone)
+        XCTAssertFalse(phoneCover.showSideBySideInspector)
+        XCTAssertFalse(phoneCover.shouldOpenTaskInlineInInspector)
+
+        let duoBook = IOSAdaptivePostureEngine.resolveGeometry(
+            windowSize: CGSize(width: 780, height: 840),
+            isPadIdiom: false,
+            isSidebarVisible: true,
+            isInspectorVisible: true
+        )
+        XCTAssertEqual(duoBook.posture, .duoFoldableBook)
+        XCTAssertTrue(duoBook.showSideBySideInspector)
+        XCTAssertTrue(duoBook.shouldOpenTaskInlineInInspector)
+        XCTAssertEqual(duoBook.hingeSafeGutterWidth, 14.0)
+        XCTAssertEqual(duoBook.leftCanvasWidth + duoBook.hingeSafeGutterWidth + duoBook.inspectorWidth, 780.0, accuracy: 0.5)
+
+        let duoTabletop = IOSAdaptivePostureEngine.resolveGeometry(
+            windowSize: CGSize(width: 820, height: 420),
+            isPadIdiom: false,
+            isSidebarVisible: true,
+            isInspectorVisible: true
+        )
+        XCTAssertEqual(duoTabletop.posture, .duoFoldableTabletop)
+
+        let padSplit = IOSAdaptivePostureEngine.resolveGeometry(
+            windowSize: CGSize(width: 768, height: 1024),
+            isPadIdiom: true,
+            isSidebarVisible: true,
+            isInspectorVisible: true
+        )
+        XCTAssertEqual(padSplit.posture, .iPadSplitTwoColumn)
+        XCTAssertFalse(padSplit.showPersistentSidebar)
+        XCTAssertTrue(padSplit.showSideBySideInspector)
+        XCTAssertTrue(padSplit.autoCollapsedSidebarForInspector)
+
+        let padDesktop = IOSAdaptivePostureEngine.resolveGeometry(
+            windowSize: CGSize(width: 1194, height: 834),
+            isPadIdiom: true,
+            isSidebarVisible: true,
+            isInspectorVisible: true
+        )
+        XCTAssertEqual(padDesktop.posture, .iPadDesktopThreeColumn)
+        XCTAssertTrue(padDesktop.showPersistentSidebar)
+        XCTAssertTrue(padDesktop.showSideBySideInspector)
+        XCTAssertTrue(padDesktop.shouldOpenTaskInlineInInspector)
     }
 }

@@ -180,8 +180,8 @@ class V380GoogleTasksTest {
                 assertTrue("Missing $key in $folder/strings.xml", xml.contains("""name="$key""""))
             }
         }
-        assertEquals("3.11.0", BuildConfig.VERSION_NAME)
-        assertEquals(148, BuildConfig.VERSION_CODE)
+        assertEquals("3.12.0", BuildConfig.VERSION_NAME)
+        assertEquals(149, BuildConfig.VERSION_CODE)
         assertFalse(BuildConfig.VERSION_NAME.contains("-"))
     }
 }

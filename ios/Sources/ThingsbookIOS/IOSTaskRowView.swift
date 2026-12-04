@@ -6,6 +6,7 @@ struct IOSTaskRowView: View {
     let task: TaskItem
     var showProjectSubtitle: Bool = true
     var showWhenBadge: Bool = false
+    var isSelectedInInspector: Bool = false
     let onTap: () -> Void
 
     @State private var showQuickScheduleDialog = false
@@ -51,6 +52,13 @@ struct IOSTaskRowView: View {
         }
         .padding(.vertical, 4)
         .contentShape(Rectangle())
+        .hoverEffect(.highlight)
+        .thingsTaskDraggable(store: store, task: task)
+        .listRowBackground(
+            isSelectedInInspector
+                ? IOSPalette.accentBlue.opacity(0.12)
+                : nil
+        )
         .onTapGesture {
             onTap()
         }
